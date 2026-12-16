@@ -1468,25 +1468,24 @@ function probeDotnet(exe: string): boolean {
 }
 
 export function resolveUsableDotnet(): string | null {
-  if (probeDotnet("dotnet")) {
-    try {
-      const found = execFileSync("where.exe", ["dotnet"], { encoding: "utf8", timeout: 10_000 })
-        .split(/\r?\n/)[0]
-        ?.trim();
-      if (found && fs.existsSync(found)) return found;
-    } catch {
-      /* well-known roots */
+  const windows = process.platform === "win32";
+  const roots = (process.env.PATH ?? "").split(path.delimiter);
+  if (process.env.DOTNET_ROOT) roots.push(process.env.DOTNET_ROOT);
+  if (windows) {
+    for (const dir of [process.env.ProgramFiles, process.env["ProgramFiles(x86)"]]) {
+      if (dir) roots.push(path.join(dir, "dotnet"));
     }
+    if (process.env.LocalAppData) roots.push(path.join(process.env.LocalAppData, "Microsoft", "dotnet"));
+  } else {
+    roots.push("/usr/share/dotnet", "/usr/local/share/dotnet");
   }
-  const candidates: string[] = [];
-  const programFiles = process.env["ProgramFiles"];
-  if (programFiles) candidates.push(path.join(programFiles, "dotnet", "dotnet.exe"));
-  const programFilesX86 = process.env["ProgramFiles(x86)"];
-  if (programFilesX86) candidates.push(path.join(programFilesX86, "dotnet", "dotnet.exe"));
-  const localAppData = process.env["LocalAppData"];
-  if (localAppData) candidates.push(path.join(localAppData, "Microsoft", "dotnet", "dotnet.exe"));
-  for (const exe of candidates) {
-    if (fs.existsSync(exe) && probeDotnet(exe)) return exe;
+  for (const root of new Set(roots)) {
+    if (!path.isAbsolute(root)) continue;
+    const exe = path.join(root, windows ? "dotnet.exe" : "dotnet");
+    if (!fs.existsSync(exe)) continue;
+    // /usr/bin/dotnet is commonly a symlink. Pin DOTNET_ROOT to the actual SDK host.
+    const resolved = fs.realpathSync(exe);
+    if (probeDotnet(resolved)) return resolved;
   }
   return null;
 }
@@ -1495,9 +1494,14 @@ export function allowlistedEnv(dotnetExe: string, staged: StagedHarness): NodeJS
   const dotnetDir = path.dirname(dotnetExe);
   const sysRoot = process.env.SystemRoot ?? process.env.WINDIR ?? "C:\\Windows";
   return {
-    PATH: [dotnetDir, path.join(sysRoot, "System32")].join(path.delimiter),
-    SystemRoot: sysRoot,
-    WINDIR: process.env.WINDIR ?? sysRoot,
+    ...(process.platform === "win32" ? {
+      PATH: [dotnetDir, path.join(sysRoot, "System32")].join(path.delimiter),
+      SystemRoot: sysRoot,
+      WINDIR: process.env.WINDIR ?? sysRoot,
+    } : {
+      PATH: dotnetDir,
+      TMPDIR: staged.tmp,
+    }),
     TEMP: staged.tmp,
     TMP: staged.tmp,
     DOTNET_ROOT: dotnetDir,
@@ -1745,8 +1749,8 @@ export function createStagedHarness(dotnetExe: string, seams: StagedHarnessSeams
         "quiet",
         "/p:NuGetAudit=false",
         "/p:UseSharedCompilation=false",
-        `/p:MSBuildProjectExtensionsPath=${path.join(projectDir, "obj")}\\`,
-        `/p:RestoreOutputPath=${path.join(projectDir, "obj")}\\`,
+        `/p:MSBuildProjectExtensionsPath=${path.join(projectDir, "obj")}${path.sep}`,
+        `/p:RestoreOutputPath=${path.join(projectDir, "obj")}${path.sep}`,
       ],
       staged,
       "Offline restore failed",

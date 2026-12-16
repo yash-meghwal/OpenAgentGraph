@@ -62,6 +62,7 @@ describe("Roslyn helper origin, leaf validation, and offline contract", () => {
   });
 
   afterEach(() => {
+    vi.unstubAllGlobals();
     vi.unstubAllEnvs();
     expect(process.env).toEqual(incomingEnvSnapshot);
     vi.clearAllMocks();
@@ -177,6 +178,23 @@ describe("Roslyn helper origin, leaf validation, and offline contract", () => {
     });
   });
 
+  // Only model the platform for mocked discovery. Never mutate Node's process.platform.
+  function modelPlatform(platform: NodeJS.Platform) {
+    vi.stubGlobal("process", Object.create(process, { platform: { value: platform } }));
+  }
+
+  it("on Linux only the exact override key participates in discovery and validation", async () => {
+    modelPlatform("linux");
+    const env = {
+      OPENAGENTGRAPH_ROSLYN_HELPER_PATH: "/approved/RoslynHelper.dll",
+      openagentgraph_roslyn_helper_path: "/unrelated/RoslynHelper.dll",
+    };
+    expect(resolveRoslynHelperDllCandidates(env)).toEqual([env.OPENAGENTGRAPH_ROSLYN_HELPER_PATH]);
+    lstatMock.mockResolvedValueOnce({ isSymbolicLink: () => false, isFile: () => true });
+    expect(await findRoslynHelperDllPath(env)).toBe(env.OPENAGENTGRAPH_ROSLYN_HELPER_PATH);
+    expect(lstatMock).toHaveBeenCalledExactlyOnceWith(env.OPENAGENTGRAPH_ROSLYN_HELPER_PATH);
+  });
+
   describe("Windows case-variant environment agreement and conflict rejection", () => {
     it("reads case-variant environment keys identically on Windows", () => {
       const lower = readRoslynHelperOverrideFromEnv(
@@ -207,6 +225,7 @@ describe("Roslyn helper origin, leaf validation, and offline contract", () => {
     });
 
     it("resolveAndValidateRoslynHelper reports unavailable on case conflict without lstat", async () => {
+      modelPlatform("win32");
       const resolution = await resolveAndValidateRoslynHelper({
         OPENAGENTGRAPH_ROSLYN_HELPER_PATH: "C:\\pathA\\RoslynHelper.dll",
         openagentgraph_roslyn_helper_path: "C:\\pathB\\RoslynHelper.dll",
@@ -217,6 +236,7 @@ describe("Roslyn helper origin, leaf validation, and offline contract", () => {
     });
 
     it("discovery candidates and preparation agree for case-variant settings", async () => {
+      modelPlatform("win32");
       const env = { openagentgraph_roslyn_helper_path: "C:\\agreed\\RoslynHelper.dll" };
       const candidates = resolveRoslynHelperDllCandidates(env);
       expect(candidates).toEqual(["C:\\agreed\\RoslynHelper.dll"]);
@@ -328,6 +348,7 @@ describe("Roslyn helper origin, leaf validation, and offline contract", () => {
     });
 
     it("returns empty candidate descriptions array on real case conflict, and unrelated keys do not create conflicts", async () => {
+      modelPlatform("win32");
       const conflictingEnv: NodeJS.ProcessEnv = {
         OPENAGENTGRAPH_ROSLYN_HELPER_PATH: "C:\\pathA\\RoslynHelper.dll",
         openagentgraph_roslyn_helper_path: "C:\\pathB\\RoslynHelper.dll",

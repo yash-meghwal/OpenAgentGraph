@@ -205,10 +205,13 @@ function memoryDiscovery(files: Record<string, string>, extra: MemoryDiscoveryEx
   };
 }
 
+const fakeParent = path.resolve("fake");
+const fakeRoot = path.join(fakeParent, "oag-roslyn-baseline-TEST");
+
 function mintLiveHarness(rm: ReturnType<typeof vi.fn> = vi.fn()): { handle: StagedHarness; rm: ReturnType<typeof vi.fn> } {
   const handle = createStagedHarness("dotnet", {
-    tmpdir: () => "C:\\fake",
-    mkdtempSync: () => "C:\\fake\\oag-roslyn-baseline-TEST",
+    tmpdir: () => fakeParent,
+    mkdtempSync: () => fakeRoot,
     realpathSync: (abs: string) => abs,
     lstatSync: (() => dirStat(1n, 1n)) as unknown as typeof fs.lstatSync,
     mkdirSync: (() => undefined) as unknown as typeof fs.mkdirSync,
@@ -740,8 +743,8 @@ describe("D cache/staged reparse containment", () => {
 describe("D2 staged-root authority and cleanup", () => {
   function harnessSeams(rm: ReturnType<typeof vi.fn>, lstatImpl?: () => ReturnType<typeof dirStat>): StagedHarnessSeams {
     return {
-      tmpdir: () => "C:\\fake",
-      mkdtempSync: () => "C:\\fake\\oag-roslyn-baseline-TEST",
+      tmpdir: () => fakeParent,
+      mkdtempSync: () => fakeRoot,
       realpathSync: (abs: string) => abs,
       lstatSync: (() => (lstatImpl ? lstatImpl() : dirStat(1n, 1n))) as unknown as typeof fs.lstatSync,
       mkdirSync: (() => undefined) as unknown as typeof fs.mkdirSync,
@@ -777,7 +780,7 @@ describe("D2 staged-root authority and cleanup", () => {
     };
     expect(() => createStagedHarness("dotnet", seams)).toThrow("injected after identity");
     expect(rm).toHaveBeenCalledTimes(1);
-    expect(rm.mock.calls[0]?.[0]).toBe("C:\\fake\\oag-roslyn-baseline-TEST");
+    expect(rm.mock.calls[0]?.[0]).toBe(fakeRoot);
     expect(rm.mock.calls[0]?.[1]).toEqual({ recursive: true, force: false });
   });
 
@@ -2516,10 +2519,11 @@ describe("R01-R12 / T01-T14 cache-pin continuity and staged-root authority", () 
       fs.mkdirSync(subDir);
       const originalId = captureDirIdentity(subDir, "originalRoot");
 
-      // Replace subDir with a new directory
-      fs.rmdirSync(subDir);
+      // Keep the original alive so its inode cannot be reused for the replacement.
+      fs.renameSync(subDir, path.join(handle.dir, "originalRoot"));
       fs.mkdirSync(subDir);
       const replacementId = captureDirIdentity(subDir, "replacementRoot");
+      expect(replacementId).not.toEqual(originalId);
 
       let rmCalled = false;
       expect(() =>
@@ -2779,11 +2783,10 @@ describe("R01-R12 / T01-T14 cache-pin continuity and staged-root authority", () 
       const d1Parked = path.join(handle.dir, "d1.parked");
       fs.renameSync(d1, d1Parked);
 
-      const replacementId = captureDirIdentity(d1Parked, "originalParked");
-      // Re-create to change identity
-      fs.rmdirSync(d1Parked);
+      fs.renameSync(d1Parked, path.join(handle.dir, "originalParked"));
       fs.mkdirSync(d1Parked);
       const newParkedId = captureDirIdentity(d1Parked, "replacementParked");
+      expect(newParkedId).not.toEqual(d1Id);
 
       const step: RenameRestorationStep = {
         label: "d1",
@@ -3572,8 +3575,10 @@ describe("R01-R12 / T01-T14 cache-pin continuity and staged-root authority", () 
             fs.copyFileSync(src, dest);
           },
           afterDiscoveryBeforeSeed: () => {
-            fs.unlinkSync(nuspecPath);
-            fs.writeFileSync(nuspecPath, originalContent);
+            const original = path.join(parentHandle.dir, "original.nuspec");
+            fs.renameSync(nuspecPath, original);
+            fs.writeFileSync(nuspecPath, originalContent, { flag: "wx" });
+            expect(fs.statSync(nuspecPath, { bigint: true }).ino).not.toBe(fs.statSync(original, { bigint: true }).ino);
           },
         })
       ).toThrow(/object.*was replaced|identity differs/);

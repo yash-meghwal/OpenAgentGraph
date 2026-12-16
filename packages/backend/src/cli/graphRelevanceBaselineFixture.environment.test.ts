@@ -1,3 +1,4 @@
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { guard } = vi.hoisted(() => ({
@@ -96,7 +97,9 @@ describe("graphRelevanceBaselineFixture child environment isolation", () => {
       childCloseConfirmed: true,
     };
 
-    const dotnetExe = "C:\\fake-dotnet\\dotnet.exe";
+    const windows = process.platform === "win32";
+    const dotnetRoot = windows ? "C:\\fake-dotnet" : "/fake-dotnet";
+    const dotnetExe = path.join(dotnetRoot, windows ? "dotnet.exe" : "dotnet");
     const env = allowlistedEnv(dotnetExe, syntheticStaged);
 
     // Exact candidateDll injected from staged object, not caller ambient env
@@ -107,7 +110,7 @@ describe("graphRelevanceBaselineFixture child environment isolation", () => {
     expect(env.UNWANTED_AMBIENT_LEAK).toBeUndefined();
 
     // Mandatory .NET pins preserved
-    expect(env.DOTNET_ROOT).toBe("C:\\fake-dotnet");
+    expect(env.DOTNET_ROOT).toBe(dotnetRoot);
     expect(env.DOTNET_CLI_HOME).toBe(syntheticStaged.cliHome);
     expect(env.DOTNET_ADD_GLOBAL_TOOLS_TO_PATH).toBe("0");
     expect(env.DOTNET_NOLOGO).toBe("1");
@@ -128,8 +131,15 @@ describe("graphRelevanceBaselineFixture child environment isolation", () => {
     expect(env.APPDATA).toBe(syntheticStaged.cliHome);
     expect(env.LOCALAPPDATA).toBe(syntheticStaged.cliHome);
 
-    // PATH contains only dotnetDir and System32
-    expect(env.PATH).toContain("C:\\fake-dotnet");
-    expect(env.PATH).toContain("System32");
+    // No ambient PATH entries or Windows drive prefixes in a POSIX search path.
+    if (windows) {
+      const sysRoot = process.env.SystemRoot ?? process.env.WINDIR ?? "C:\\Windows";
+      expect(env.PATH?.split(path.delimiter)).toEqual([dotnetRoot, path.join(sysRoot, "System32")]);
+    } else {
+      expect(env.PATH).toBe(dotnetRoot);
+      expect(env.TMPDIR).toBe(syntheticStaged.tmp);
+      expect(env.SystemRoot).toBeUndefined();
+      expect(env.WINDIR).toBeUndefined();
+    }
   });
 });

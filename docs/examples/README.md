@@ -2,10 +2,11 @@
 
 Sanitized adoption examples for OpenAgentGraph 1.7 agentic SDLC harness. Each page uses a **public benchmark fixture** in this repository — no copied source bodies, no private paths, no provider keys.
 
-Reproduce any example from the repo root after `npm ci` and a backend build:
+Reproduce any example from the repo root after `npm ci` and building `shared`, `kernel`, and `backend` in that order:
 
 ```bash
 npm run build --workspace=packages/shared --silent
+npm run build --workspace=packages/kernel --silent
 npm run build --workspace=packages/backend --silent
 ```
 

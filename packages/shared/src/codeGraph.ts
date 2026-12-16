@@ -172,7 +172,12 @@ export type SkipReason =
   | "breaker"
   | "unsupported"
   | "too_large"
-  | "unreadable";
+  | "unreadable"
+  | "explicit_exclude"
+  | "containment"
+  | "symlink_escape"
+  | "git_metadata"
+  | "nested_repo_blocked";
 
 export interface IgnoreRule {
   source: "global" | "gitignore" | "dockerignore" | "oagignore";

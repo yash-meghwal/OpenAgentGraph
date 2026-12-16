@@ -1,4 +1,5 @@
 import type {
+  EcosystemSupportMatrixRow,
   GraphAnalyzerAvailability,
   UnifiedCodeGraph,
   WorkspaceKernelProfile,
@@ -560,17 +561,21 @@ export function renderEcosystemTierLegendMarkdown() {
   ];
 }
 
-export function summarizeEcosystemSupportForAgents(input: {
-  graph: UnifiedCodeGraph;
-  kernelProfile?: WorkspaceKernelProfile;
-}) {
-  return buildEcosystemSupportMatrix(input).map((row) => ({
+export function toAgentEcosystemSupportRow(row: EcosystemSupportMatrixRow) {
+  return {
     scannerId: row.scannerId,
     label: getEcosystemScannerCatalogEntry(row.scannerId).label,
     tier: row.tier,
     semanticSupported: row.semanticSupported,
     limitation: row.limitation,
-  }));
+  };
+}
+
+export function summarizeEcosystemSupportForAgents(input: {
+  graph: UnifiedCodeGraph;
+  kernelProfile?: WorkspaceKernelProfile;
+}) {
+  return buildEcosystemSupportMatrix(input).map(toAgentEcosystemSupportRow);
 }
 
 export function buildEcosystemSupportMatrix(input: {

@@ -5,21 +5,35 @@
 [![release](https://img.shields.io/github/v/release/yash-meghwal/OpenAgentGraph)](https://github.com/yash-meghwal/OpenAgentGraph/releases)
 [![license](https://img.shields.io/npm/l/@openagentgraph/cli)](https://www.npmjs.com/package/@openagentgraph/cli)
 
-OpenAgentGraph turns any codebase into a deterministic, agent-ready graph with paths, handoffs, benchmarks, and no provider key.
+OpenAgentGraph scans a local repository and produces a navigable graph, a Markdown handoff and a bounded context pack for a coding task. The offline CLI needs no provider key or running server.
 
-OpenAgentGraph is also an event-sourced execution graph and universal static code graph for supervised autonomous software work. Replay, reports, alerts, lineage, operational views, code maps, agent handoffs, and offline workspace exports are derived from append-only graph events or deterministic scans rather than mutable graph-state tables.
+**1.8.0 · Final maintenance candidate (unreleased).** This branch prepares the offline CLI, scanner kernel and shared library for local use and study. Active feature development has stopped. The server, desktop app, frontend and editor extension are historical components. The version in this checkout does not imply an npm publication or GitHub release. See the [changelog and migration notes](CHANGELOG.md).
 
-## From vibe coding to agentic engineering
+In our [eight-task pilot](docs/CORE-VALIDATION-PLAN.md#decision-stop-active-development-and-preserve-the-core), the same agent passed all eight focused checks with and without a context pack. OAG did not deliver the required 15% reduction in median tokens or tool calls. See the [measurements and limitations](docs/BENCHMARKS.md).
 
-Coding agents need more than chat: they need a repo they can orient in, verify against, and trust not to leak noise or secrets. OpenAgentGraph 1.7 adds a deterministic **agentic SDLC harness** — readiness scoring, context noise checks, verification maps, and bounded context packs — on top of the static graph export.
+## Run the offline CLI from this source
 
-OAG is the **deterministic harness, context, and verification layer** for agentic SDLC. It is **not** a coding agent, a hosted agent platform, or a token compressor. Install it once, run it locally, and point any agent at the outputs.
+Use Node.js 20.19 or later. In a fresh checkout, install the locked dependencies and build the three packages in order. The version command should print `1.8.0`.
 
-See [docs/OAG-FOR-AGENTIC-SDLC.md](docs/OAG-FOR-AGENTIC-SDLC.md) for positioning and [docs/AGENTIC-SDLC-HARNESS.md](docs/AGENTIC-SDLC-HARNESS.md) for scorecard details.
+```sh
+npm ci
+npm run build --workspace=packages/shared
+npm run build --workspace=packages/kernel
+npm run build --workspace=packages/cli
+node packages/cli/dist/bin.js --version
+node packages/cli/dist/bin.js graph:export --workspace . --offline-only --redact-root
+node packages/cli/dist/bin.js graph:context --workspace . --goal "understand this repo" --redact-root --json
+```
 
-## 60-second npm path
+The export writes `GRAPH_REPORT.md` and `.oag/` in the target workspace. Keep raw artifacts private: even with root redaction, the saved graph can contain local paths. Check suggested files against the source.
 
-No clone required — run the published CLI against any workspace:
+### Verify the candidate packages
+
+After the build, run `npm test --workspace=packages/cli`. This packs the local packages and installs them together in a fresh temporary consumer. It checks the version pins, package contents, absence of backend dependencies, and offline CLI behavior, including a graph update after adding a source file. npm may need network access for third-party dependencies during installation. This check does not publish anything or verify an install from the public registry.
+
+## Earlier npm distribution (1.7.0)
+
+These commands use the earlier package, not the maintenance snapshot:
 
 ```bash
 npx @openagentgraph/cli@1.7.0 doctor --workspace .
@@ -37,10 +51,10 @@ npm run graph:export -- --workspace . --offline-only --redact-root
 # open .oag/graph.html and read GRAPH_REPORT.md
 ```
 
-After installing the published CLI globally:
+To use the earlier published CLI globally instead of this checkout:
 
 ```bash
-npm install -g @openagentgraph/cli
+npm install -g @openagentgraph/cli@1.7.0
 oag doctor --workspace .
 oag graph:export --workspace . --offline-only --redact-root
 oag graph:context --workspace . --goal "orient me" --include-verification --json
@@ -119,14 +133,14 @@ That writes local `.oag/*` and `GRAPH_REPORT.md` without an AI provider key, SQL
 4. Start local development with `npm run dev`.
 
 Local startup commands:
-- Backend dev: `npm run dev --workspace=packages/backend`
+- Backend dev: `npm run dev --workspace=packages/backend` (build `shared` and `kernel` first: `npm run build --workspace=packages/shared && npm run build --workspace=packages/kernel`; root `npm run dev` does this for you)
 - Frontend dev: `npm run dev --workspace=packages/frontend`
 - Backend prod-like start: `npm run start:prod`
 - Frontend prod-like preview: `npm run start:frontend`
 - Print deterministic handoff: `npm run handoff:print`
 - Write deterministic handoff: `npm run handoff:write`
 - Dogfood an external workspace (no provider key): `npm run dogfood -- --workspace "<absolute path>"` or `oag dogfood --workspace "<absolute path>"`
-- Diagnose local setup and workspace readiness: `oag doctor --workspace "<absolute path>"` or `npm run build --workspace=packages/backend --silent && node packages/backend/dist/cli/doctor.js --workspace "<absolute path>"`
+- Diagnose local setup and workspace readiness: `oag doctor --workspace "<absolute path>"` or `npm run build --workspace=packages/shared --silent && npm run build --workspace=packages/kernel --silent && npm run build --workspace=packages/backend --silent && node packages/backend/dist/cli/doctor.js --workspace "<absolute path>"`
 - Export a static workspace graph (no server, SQLite, or provider): `npm run graph:export -- --workspace "<absolute path>" --offline-only`
 - Export share-safe report/wiki/html without absolute paths: add `--redact-root` to `graph:export` (`.oag/graph.json` keeps the real root for local cache reload)
 - Query a workspace graph: `npm run graph:query -- --workspace "<absolute path>" --mode balanced "how does auth work?"` (`--mode code` or `--mode docs` for intent-specific ranking)
@@ -144,6 +158,8 @@ Local startup commands:
 - Gate DB override when needed: `npm run gate:check -- --mode hard --allow-empty --data-dir packages/backend/data`
 - Agent context pack: `GET /graphs/:graphId/agent-context`
 - Agent-ready frontier: `GET /graphs/:graphId/frontier`
+
+Checkout build output: backend CLI and server code loads `@openagentgraph/kernel` from `packages/kernel/dist`. The root `graph:*`, `dogfood`, `verify:graph`, `gate:check`, `handoff:*`, `oag:*`, and `graph:smoke:workspace` scripts rebuild `shared`, then `kernel`, then `backend` before running backend `dist` output. The root `dev` and `electron:dev` scripts rebuild only `shared` and `kernel` (plus the Electron shell for `electron:dev`) before starting; they do not compile `backend`, whose development server runs from source through `tsx watch`, so restart it after changing kernel source. All of these stop without launching if a build step fails. Commands that run existing output directly (`npm run start:backend`, `npm run start --workspace=packages/backend`, `npm run mcp --workspace=packages/backend`, `node packages/*/dist/...`, or a checkout-linked `oag` binary) do not rebuild; run `npm run build` first.
 
 Static graph and benchmark commands:
 - `npm run verify:graph`: run graph fixtures, release gates, update benchmarks, and the local external benchmark catalog.
@@ -387,6 +403,16 @@ npm run verify:ci
 ```
 
 `verify:graph` skips the Roslyn helper build when the .NET SDK is unavailable and continues with structural graph verification. It enforces balanced query success (min 90%), code/docs query modes (min 95%), path success (min 95% on release fixtures, 100% on the release path suite), zero path detour/directness/endpoint failures on release gates, read-first and hub-start quality, guidance consistency, docs repair suggestion coverage, zero duplicate kernel scans per benchmark workflow, update warm/cold ratio gates, and external benchmark catalog prep. Regenerate the public scorecard with `npm run graph:scorecard -- --output docs/BENCHMARKS.md`. CI still runs the strict `build:roslyn-helper` step when .NET is installed. `verify:ci` also requires Playwright Chromium for the e2e smoke and the `@openagentgraph/cli` clean-install smoke unless you run the narrower `npm run verify` path instead.
+
+### Roslyn Helper Explicit Setup
+
+The optional Roslyn helper enables C# semantic analysis. In ordinary usage, doctor, and scans, OpenAgentGraph never builds or restores the helper implicitly. For explicit developer setup:
+
+- **Strict Build**: In a source checkout, run `npm run build:roslyn-helper --workspace=packages/backend`. It runs the contained wrapper source (`tsx src/cli/buildRoslynHelperOptional.ts --strict`), so no prior backend build is needed and no previously compiled `dist` wrapper is used. This is a source-checkout command that requires development tooling: the backend package's published `files` list ships `dist` but not `src`, and `tsx` is a development dependency, so prepack output alone does not make this command usable from an installed package. Roslyn helper setup from an installed package remains unqualified.
+- **No Implicit NuGet Restore by Default**: Invocations pass `--no-restore` by default to suppress ambient implicit package restore. If packages are not restored, the build fails with missing asset diagnostics rather than silently restoring over the network. Note that `--no-restore` suppresses implicit restore; it is not an OS network sandbox, and explicit build can produce artifacts and execute MSBuild tasks.
+- **Explicit Restore Consent**: To restore NuGet packages, pass `-- --restore` explicitly (`npm run build:roslyn-helper --workspace=packages/backend -- --restore`). This runs a contained `dotnet restore` before the `--no-restore` build, which may access the network and write normal build artifacts under `packages/backend/scanner-tools/roslyn-helper/obj` and `bin`.
+- **Contained Child Environment**: The wrapper constructs fresh child environments with `DOTNET_ADD_GLOBAL_TOOLS_TO_PATH=0`, `DOTNET_NOLOGO=1`, and `DOTNET_CLI_TELEMETRY_OPTOUT=1` and does not itself mutate parent `process.env` or write PATH/registry. Mock tests verify those invocation inputs, not arbitrary SDK/MSBuild/task/descendant behavior or actual persistent-state invariance.
+- **Artifact Location & Operator Selection**: Compilation produces `packages/backend/scanner-tools/roslyn-helper/bin/Release/net8.0/RoslynHelper.dll`. To use this helper in scans, export the path in your local process/shell (e.g. `OPENAGENTGRAPH_ROSLYN_HELPER_PATH=<absolute-path-to-dll>`). Do not use `setx` or modify the system registry. The kernel package does not ship a compiled helper binary, and real SDK setup was not executed during this verification turn.
 
 ## Current Practical Limits
 

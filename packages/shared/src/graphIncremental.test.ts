@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest";
 import type { UnifiedCodeGraph } from "./codeGraph.js";
 import {
+  buildGraphInputCoverage,
   collectDependencyNeighborhoodPaths,
   diffFileFingerprints,
   mergeUnifiedGraphUpdate,
   planGraphIncrementalUpdate,
   removeUnifiedGraphPaths,
 } from "./graphIncremental.js";
+
+/** Verified, complete evidence of no configuration inputs (these C# fixtures have no tsconfig). */
+const COMPLETE_EMPTY_COVERAGE = buildGraphInputCoverage({ complete: true, configInputs: [] });
 
 function makeGraph(): UnifiedCodeGraph {
   return {
@@ -114,6 +118,8 @@ describe("graph incremental", () => {
         primaryType: "csharp-solution",
         activeScannerIds: ["dotnet"],
         ignoreRuleFingerprint: "abc",
+        scanPolicyFingerprint: "policy-fp",
+        scanPolicySchemaVersion: "1.0",
         files: [
           { path: "Services/A.cs", sizeBytes: 1, mtimeMs: 1, contentHash: "a" },
           { path: "Services/B.cs", sizeBytes: 1, mtimeMs: 1, contentHash: "b" },
@@ -125,6 +131,7 @@ describe("graph incremental", () => {
           { path: "Services/Keep.cs", sizeBytes: 1, mtimeMs: 1, contentHash: "keep" },
           { path: "Services/Old.cs", sizeBytes: 1, mtimeMs: 1, contentHash: "old" },
         ],
+        inputCoverage: COMPLETE_EMPTY_COVERAGE,
       },
       currentFingerprints: [
         { path: "Services/A.cs", sizeBytes: 1, mtimeMs: 1, contentHash: "a" },
@@ -154,11 +161,142 @@ describe("graph incremental", () => {
       },
       incrementalToolVersion: "tool",
       ignoreRuleFingerprint: "abc",
+      scanPolicyFingerprint: "policy-fp",
+      scanPolicySchemaVersion: "1.0",
+      currentInputCoverage: COMPLETE_EMPTY_COVERAGE,
     });
 
     expect(plan.mode).toBe("incremental");
     expect(plan.scanPaths).toEqual(["Services/Consumer.cs", "Services/Old.cs"]);
     expect(plan.neighborPaths).toEqual(["Services/Consumer.cs"]);
+  });
+
+  it("forces full rescan when legacy manifest lacks scan policy fingerprint", () => {
+    const plan = planGraphIncrementalUpdate({
+      cachedGraph: makeGraph(),
+      manifest: {
+        schemaVersion: "1",
+        graphSchemaVersion: "1",
+        incrementalToolVersion: "tool",
+        workspaceRoot: "/workspace",
+        generatedAt: "2026-06-15T10:00:00.000Z",
+        primaryType: "csharp-solution",
+        activeScannerIds: ["dotnet"],
+        ignoreRuleFingerprint: "abc",
+        files: [{ path: "Services/Keep.cs", sizeBytes: 1, mtimeMs: 1, contentHash: "hash" }],
+      },
+      currentFingerprints: [{ path: "Services/Keep.cs", sizeBytes: 1, mtimeMs: 1, contentHash: "hash" }],
+      kernelProfile: {
+        schemaVersion: "1",
+        root: "/workspace",
+        effectiveRoots: ["."],
+        primaryType: "csharp-solution",
+        secondaryTypes: [],
+        typeSignals: [],
+        sourceRoots: ["."],
+        markerPaths: [],
+        activeScannerIds: ["dotnet"],
+        ignoreRules: [],
+        sourceExtensionCounts: { ".cs": 1 },
+        skippedCountsByReason: {},
+        warnings: [],
+      },
+      incrementalToolVersion: "tool",
+      ignoreRuleFingerprint: "abc",
+      scanPolicyFingerprint: "policy-fp",
+      scanPolicySchemaVersion: "1.0",
+    });
+    expect(plan.mode).toBe("full");
+    expect(plan.reasons.some((r) => /scan policy fingerprint/i.test(r))).toBe(true);
+  });
+
+  it("forces full rescan when scan policy fingerprint mismatches", () => {
+    const plan = planGraphIncrementalUpdate({
+      cachedGraph: makeGraph(),
+      manifest: {
+        schemaVersion: "1",
+        graphSchemaVersion: "1",
+        incrementalToolVersion: "tool",
+        workspaceRoot: "/workspace",
+        generatedAt: "2026-06-15T10:00:00.000Z",
+        primaryType: "csharp-solution",
+        activeScannerIds: ["dotnet"],
+        ignoreRuleFingerprint: "abc",
+        scanPolicyFingerprint: "old-policy",
+        scanPolicySchemaVersion: "1.0",
+        files: [{ path: "Services/Keep.cs", sizeBytes: 1, mtimeMs: 1, contentHash: "hash" }],
+      },
+      currentFingerprints: [{ path: "Services/Keep.cs", sizeBytes: 1, mtimeMs: 1, contentHash: "hash" }],
+      kernelProfile: {
+        schemaVersion: "1",
+        root: "/workspace",
+        effectiveRoots: ["."],
+        primaryType: "csharp-solution",
+        secondaryTypes: [],
+        typeSignals: [],
+        sourceRoots: ["."],
+        markerPaths: [],
+        activeScannerIds: ["dotnet"],
+        ignoreRules: [],
+        sourceExtensionCounts: { ".cs": 1 },
+        skippedCountsByReason: {},
+        warnings: [],
+      },
+      incrementalToolVersion: "tool",
+      ignoreRuleFingerprint: "abc",
+      scanPolicyFingerprint: "new-policy",
+      scanPolicySchemaVersion: "1.0",
+    });
+    expect(plan.mode).toBe("full");
+    expect(plan.reasons.some((r) => /fingerprint changed/i.test(r))).toBe(true);
+  });
+
+  it("allows noop when fingerprints match and files unchanged", () => {
+    const plan = planGraphIncrementalUpdate({
+      cachedGraph: makeGraph(),
+      manifest: {
+        schemaVersion: "1",
+        graphSchemaVersion: "1",
+        incrementalToolVersion: "tool",
+        workspaceRoot: "/workspace",
+        generatedAt: "2026-06-15T10:00:00.000Z",
+        primaryType: "csharp-solution",
+        activeScannerIds: ["dotnet"],
+        ignoreRuleFingerprint: "abc",
+        scanPolicyFingerprint: "policy-fp",
+        scanPolicySchemaVersion: "1.0",
+        files: [
+          { path: "Services/Keep.cs", sizeBytes: 1, mtimeMs: 1, contentHash: "keep" },
+          { path: "Services/Old.cs", sizeBytes: 1, mtimeMs: 1, contentHash: "old" },
+        ],
+        inputCoverage: COMPLETE_EMPTY_COVERAGE,
+      },
+      currentFingerprints: [
+        { path: "Services/Keep.cs", sizeBytes: 1, mtimeMs: 1, contentHash: "keep" },
+        { path: "Services/Old.cs", sizeBytes: 1, mtimeMs: 1, contentHash: "old" },
+      ],
+      kernelProfile: {
+        schemaVersion: "1",
+        root: "/workspace",
+        effectiveRoots: ["."],
+        primaryType: "csharp-solution",
+        secondaryTypes: [],
+        typeSignals: [],
+        sourceRoots: ["."],
+        markerPaths: [],
+        activeScannerIds: ["dotnet"],
+        ignoreRules: [],
+        sourceExtensionCounts: { ".cs": 2 },
+        skippedCountsByReason: {},
+        warnings: [],
+      },
+      incrementalToolVersion: "tool",
+      ignoreRuleFingerprint: "abc",
+      scanPolicyFingerprint: "policy-fp",
+      scanPolicySchemaVersion: "1.0",
+      currentInputCoverage: COMPLETE_EMPTY_COVERAGE,
+    });
+    expect(plan.mode).toBe("noop");
   });
 
   it("removes deleted paths and merges partial graph updates", () => {
@@ -183,5 +321,104 @@ describe("graph incremental", () => {
     });
     expect(merged.nodes.some((node) => node.path === "Services/New.cs")).toBe(true);
     expect(merged.nodes.some((node) => node.path === "Services/Old.cs")).toBe(false);
+  });
+});
+
+/**
+ * Temporary JS/TS guard: the partial rescan cannot reproduce JS/TS import resolution, so any non-noop change in a
+ * workspace whose previous OR current inputs include JS/TS must take the full-scan path. Pure planner cases.
+ */
+describe("JS/TS semantic partial-update guard", () => {
+  const GUARD_REASON = /semantic partial-update parity .*not implemented/i;
+  const fp = (path: string, contentHash = `h:${path}`) => ({ path, sizeBytes: 1, mtimeMs: 1, contentHash });
+  const pyFiles = Array.from({ length: 9 }, (_, index) => `app/module${index}.py`);
+
+  function planFor(previous: string[], current: Array<ReturnType<typeof fp>>, overrides: { tool?: string } = {}) {
+    return planGraphIncrementalUpdate({
+      cachedGraph: makeGraph(),
+      manifest: {
+        schemaVersion: "1",
+        graphSchemaVersion: "1",
+        incrementalToolVersion: "tool",
+        workspaceRoot: "/workspace",
+        generatedAt: "2026-06-15T10:00:00.000Z",
+        primaryType: "mixed",
+        activeScannerIds: ["generic"],
+        ignoreRuleFingerprint: "abc",
+        scanPolicyFingerprint: "policy-fp",
+        scanPolicySchemaVersion: "1.0",
+        files: previous.map((path) => fp(path)),
+        inputCoverage: COMPLETE_EMPTY_COVERAGE,
+      },
+      currentFingerprints: current,
+      kernelProfile: {
+        schemaVersion: "1", root: "/workspace", effectiveRoots: ["."], primaryType: "mixed", secondaryTypes: [], typeSignals: [],
+        sourceRoots: ["."], markerPaths: [], activeScannerIds: ["generic"], ignoreRules: [], sourceExtensionCounts: {},
+        skippedCountsByReason: {}, warnings: [],
+      },
+      incrementalToolVersion: overrides.tool ?? "tool",
+      ignoreRuleFingerprint: "abc",
+      scanPolicyFingerprint: "policy-fp",
+      scanPolicySchemaVersion: "1.0",
+      currentInputCoverage: COMPLETE_EMPTY_COVERAGE,
+    });
+  }
+
+  const EXTENSIONS = [".ts", ".tsx", ".js", ".jsx", ".mts", ".mjs", ".cts", ".cjs"];
+  const VARIANTS = [...EXTENSIONS, ...EXTENSIONS.map((ext) => ext.toUpperCase()), ".Ts", ".mJs", ".d.ts", ".D.MTS", ".d.cts"];
+  for (const ext of VARIANTS) {
+    it(`a non-JS edit in a workspace containing a ${ext} input is rescanned in full with accurate diff reporting`, () => {
+      const previous = [...pyFiles, `src/entry${ext}`];
+      const current = previous.map((path) => (path === "app/module0.py" ? fp(path, "edited") : fp(path)));
+      const plan = planFor(previous, current);
+      expect(plan.mode).toBe("full");
+      expect(plan.reasons.some((reason) => GUARD_REASON.test(reason))).toBe(true);
+      expect(plan.changed).toEqual(["app/module0.py"]);
+      expect(plan.added).toEqual([]);
+      expect(plan.deleted).toEqual([]);
+      expect(plan.unchanged).toEqual([...previous].filter((path) => path !== "app/module0.py").sort());
+      expect(plan.scanPaths).toEqual([]);
+    });
+  }
+
+  it("adding the first JS/TS file (e.g. one that resolves a previously unresolved import) is rescanned in full", () => {
+    const current = [...pyFiles, "app/extra.py"].map((path) => fp(path)).concat([fp("src/resolves.ts")]);
+    const plan = planFor([...pyFiles, "app/extra.py"], current);
+    expect(plan.mode).toBe("full");
+    expect(plan.reasons.some((reason) => GUARD_REASON.test(reason))).toBe(true);
+    expect(plan.added).toEqual(["src/resolves.ts"]);
+  });
+
+  it("deleting the last JS/TS file is rescanned in full (the previous inventory still counts)", () => {
+    const previous = [...pyFiles, "src/last.js"];
+    const plan = planFor(previous, pyFiles.map((path) => fp(path)));
+    expect(plan.mode).toBe("full");
+    expect(plan.reasons.some((reason) => GUARD_REASON.test(reason))).toBe(true);
+    expect(plan.deleted).toEqual(["src/last.js"]);
+  });
+
+  it("keeps noop for a truly unchanged current-version cache that contains JS/TS", () => {
+    const previous = [...pyFiles, "src/entry.ts"];
+    const plan = planFor(previous, previous.map((path) => fp(path)));
+    expect(plan.mode).toBe("noop");
+    expect(plan.reasons.some((reason) => GUARD_REASON.test(reason))).toBe(false);
+  });
+
+  it("an earlier full-scan reason still applies first (tool version change on an unchanged JS/TS workspace)", () => {
+    const previous = [...pyFiles, "src/entry.ts"];
+    const plan = planFor(previous, previous.map((path) => fp(path)), { tool: "tool-next" });
+    expect(plan.mode).toBe("full");
+    expect(plan.reasons.some((reason) => /tool version changed/i.test(reason))).toBe(true);
+    expect(plan.reasons.some((reason) => GUARD_REASON.test(reason))).toBe(false);
+  });
+
+  it("control: a workspace with no JS/TS inputs keeps existing planner behavior (not a semantic-correctness claim)", () => {
+    const previous = [...pyFiles, "app/extra.py"];
+    const current = previous.map((path) => (path === "app/module3.py" ? fp(path, "edited") : fp(path)));
+    const plan = planFor(previous, current);
+    expect(plan.mode).toBe("incremental");
+    expect(plan.reasons.some((reason) => GUARD_REASON.test(reason))).toBe(false);
+    expect(plan.changed).toEqual(["app/module3.py"]);
+    expect(plan.scanPaths).toContain("app/module3.py");
   });
 });

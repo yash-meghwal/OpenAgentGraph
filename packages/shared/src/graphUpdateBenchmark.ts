@@ -47,12 +47,13 @@ export function parseGraphUpdateBenchmarkScenarioId(value: string): GraphUpdateB
 }
 
 export const GRAPH_UPDATE_BENCHMARK_SCENARIOS: GraphUpdateBenchmarkScenario[] = [
+  // Changed JS/TS workspaces use a full scan until partial updates can preserve semantic edges.
   {
     id: "typescript-10",
     label: "10 changed TypeScript files",
     baseFixture: "fixture-next-app",
     changedFiles: 10,
-    expectMode: "incremental",
+    expectMode: "full",
   },
   {
     id: "csharp-10",
@@ -66,14 +67,14 @@ export const GRAPH_UPDATE_BENCHMARK_SCENARIOS: GraphUpdateBenchmarkScenario[] = 
     label: "10 changed mixed repo files",
     baseFixture: "mixed-dotnet-node",
     changedFiles: 10,
-    expectMode: "incremental",
+    expectMode: "full",
   },
   {
     id: "docs-heavy-10",
     label: "10 changed files in docs-heavy workspace",
     baseFixture: "fixture-docs-mixed-code",
     changedFiles: 10,
-    expectMode: "incremental",
+    expectMode: "full",
   },
   {
     id: "unchanged-warm",

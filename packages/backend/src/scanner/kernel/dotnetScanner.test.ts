@@ -1,6 +1,8 @@
+import fs from "fs";
+import os from "os";
 import path from "path";
 import { fileURLToPath } from "url";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   isResolvedDotNetRelationshipEdge,
   parseCSharpFile,
@@ -14,6 +16,8 @@ import { scanWorkspaceCodebase } from "../codeScanner.js";
 
 vi.setConfig({ testTimeout: 60_000 });
 
+const tempRoots: string[] = [];
+
 function repoRoot() {
   return path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../..");
 }
@@ -21,6 +25,46 @@ function repoRoot() {
 function fixtureRoot(...segments: string[]) {
   return path.resolve(repoRoot(), "tests", "fixtures", "graph", ...segments);
 }
+
+function copyFixture(name: string) {
+  const dest = fs.mkdtempSync(path.join(os.tmpdir(), `oag-dotnet-${name}-`));
+  tempRoots.push(dest);
+  fs.cpSync(fixtureRoot(name), dest, { recursive: true });
+  return dest;
+}
+
+function cleanupFixtureBuildArtifacts(workspaceRoot: string) {
+  const queue = [workspaceRoot];
+  while (queue.length > 0) {
+    const dir = queue.shift()!;
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      const full = path.join(dir, entry.name);
+      // Only remove MSBuild intermediate `obj/` trees. Some fixtures intentionally ship `bin/` samples.
+      if (entry.name === "obj") {
+        fs.rmSync(full, { recursive: true, force: true });
+        continue;
+      }
+      if (entry.name === "node_modules" || entry.name === ".git" || entry.name === ".oag") continue;
+      queue.push(full);
+    }
+  }
+}
+
+afterEach(() => {
+  cleanupFixtureBuildArtifacts(fixtureRoot("fixture-csharp-wpf"));
+  cleanupFixtureBuildArtifacts(fixtureRoot("fixture-csharp-media-player"));
+  cleanupFixtureBuildArtifacts(fixtureRoot("fixture-mixed-polyglot"));
+  for (const dir of tempRoots.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 describe("dotnet scanner", () => {
   it("parses solution and csproj topology", () => {
@@ -78,7 +122,7 @@ describe("dotnet scanner", () => {
   });
 
   it("indexes SampleMediaPlayer-style fixture with project and symbol coverage", async () => {
-    const result = await runKernelWorkspaceScan(fixtureRoot("fixture-csharp-wpf"));
+    const result = await runKernelWorkspaceScan(copyFixture("fixture-csharp-wpf"));
     const nodesById = new Map(result.scanPlan.nodes.map((node) => [node.id, node]));
     const knownNodeIds = new Set(result.scanPlan.nodes.map((node) => node.id));
     const indexedPaths = result.scanPlan.nodes
@@ -138,7 +182,7 @@ describe("dotnet scanner", () => {
     const probe = await probeRoslynHelperAvailability();
     if (!probe.available) return;
 
-    const result = await runKernelWorkspaceScan(fixtureRoot("fixture-csharp-wpf"));
+    const result = await runKernelWorkspaceScan(copyFixture("fixture-csharp-wpf"));
     const diagnostics = result.scanPlan.summary.diagnostics.join("\n");
     const semanticCalls = result.scanPlan.edges.filter(
       (edge) => edge.metadata?.scannerRelation === "semantic_calls"
@@ -154,7 +198,7 @@ describe("dotnet scanner", () => {
 
   it("keeps T0 scan successful when Roslyn helper is disabled", async () => {
     const result = await scanWorkspaceCodebase({
-      workspaceRoot: fixtureRoot("fixture-csharp-wpf"),
+      workspaceRoot: copyFixture("fixture-csharp-wpf"),
       projection: {
         schemaVersion: "1",
         productGraphId: "test",
@@ -184,7 +228,7 @@ describe("dotnet scanner", () => {
     const { runDotNetRoslynSemanticAnalysis } = await import("./dotnetRoslynSemantic.js");
     const { createDotNetSymbolLookup } = await import("./dotnetScanner.js");
     const result = await runDotNetRoslynSemanticAnalysis({
-      workspaceRoot: fixtureRoot("fixture-csharp-wpf"),
+      workspaceRoot: copyFixture("fixture-csharp-wpf"),
       solutionPath: "Missing.sln",
       symbolLookup: createDotNetSymbolLookup(),
       knownNodeIds: new Set(),
@@ -207,7 +251,7 @@ describe("dotnet scanner", () => {
     const { runDotNetRoslynSemanticAnalysis } = await import("./dotnetRoslynSemantic.js");
     const { createDotNetSymbolLookup } = await import("./dotnetScanner.js");
     const result = await runDotNetRoslynSemanticAnalysis({
-      workspaceRoot: fixtureRoot("fixture-csharp-wpf"),
+      workspaceRoot: copyFixture("fixture-csharp-wpf"),
       solutionPath: "../../../outside.sln",
       symbolLookup: createDotNetSymbolLookup(),
       knownNodeIds: new Set(),
@@ -227,7 +271,7 @@ describe("dotnet scanner", () => {
     const probe = await probeRoslynHelperAvailability();
     if (!probe.available) return;
 
-    const result = await runKernelWorkspaceScan(fixtureRoot("fixture-csharp-wpf"));
+    const result = await runKernelWorkspaceScan(copyFixture("fixture-csharp-wpf"));
     const knownNodeIds = new Set(result.scanPlan.nodes.map((node) => node.id));
     const danglingSemantic = result.scanPlan.edges.filter(
       (edge) =>
@@ -245,7 +289,7 @@ describe("dotnet scanner", () => {
     const { runDotNetRoslynSemanticAnalysis } = await import("./dotnetRoslynSemantic.js");
     const { createDotNetSymbolLookup } = await import("./dotnetScanner.js");
     const result = await runDotNetRoslynSemanticAnalysis({
-      workspaceRoot: fixtureRoot("fixture-csharp-wpf"),
+      workspaceRoot: copyFixture("fixture-csharp-wpf"),
       solutionPath: "SampleMediaPlayer.sln",
       symbolLookup: createDotNetSymbolLookup(),
       knownNodeIds: new Set(),

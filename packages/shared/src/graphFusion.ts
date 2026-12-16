@@ -48,6 +48,14 @@ export interface GraphHandoffFreshnessResult {
   graphGeneratedAt: string;
   handoffUpdatedAt?: string;
   detail: string;
+  /**
+   * Content-based state when derived from a report binding: fresh (inputs proven unchanged),
+   * stale (inputs changed), unverified (evidence missing/corrupt/legacy/incomplete; reported
+   * conservatively with isStale true), or missing (no report).
+   */
+  status?: "fresh" | "stale" | "unverified" | "missing";
+  /** How freshness was judged; "content" means file content fingerprints, not timestamps. */
+  basis?: "content" | "timestamp";
 }
 
 export interface BuildAgentCodeContextSliceOptions {

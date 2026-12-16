@@ -1,0 +1,41 @@
+name: CI
+on: push
+
+env:
+  NODE_ENV: test
+  FIXTURE_API_KEY: not-a-shell-command
+
+jobs:
+  unit:
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install
+        run: npm ci
+      - name: Test with traps
+        working-directory: .
+        run: |
+          set -e
+          if [ -f package.json ]; then
+            npm test
+          fi
+          python - <<'PY'
+          import os
+          print(os.getcwd())
+          PY
+      - name: Lint
+        run: npm run lint
+
+  build:
+    defaults:
+      run:
+        working-directory: native
+    steps:
+      - name: Typecheck app
+        working-directory: .
+        run: npm run build
+      - name: Configure native
+        working-directory: native
+        run: cmake -S . -B build

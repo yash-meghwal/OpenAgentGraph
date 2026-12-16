@@ -29,6 +29,7 @@ import { runGraphExternalBenchmarkCatalog } from "../scanner/kernel/graphExterna
 import { runGraphUpdateBenchmarkSuite } from "../scanner/kernel/graphUpdateBenchmarkRunner.js";
 import { runKernelWorkspaceScan, type KernelScanResult } from "../scanner/kernel/scanKernel.js";
 import { resolvePackageWorkspaceRoot } from "./productGraphDataDir.js";
+import { createDefaultScanPolicy } from "@openagentgraph/kernel";
 
 const DEFAULT_FIXTURES_DIR = "tests/fixtures/graph";
 const AGENTIC_SDLC_MEASURED_FIXTURE_IDS = [
@@ -1231,8 +1232,15 @@ function verifyFixture(bundle: FixtureScanBundle): FixtureCheckResult {
 async function scanFixture(fixturesRoot: string, fixtureName: string): Promise<FixtureScanBundle> {
   const fixturePath = path.join(fixturesRoot, fixtureName);
   const startedAt = Date.now();
+  // dockerignore-artifacts explicitly opts into dockerignore (Slice 3B: default is off).
+  const scanPolicy = fixtureName === "dockerignore-artifacts"
+    ? createDefaultScanPolicy({
+      ignoreSources: ["gitignore", "oagignore", "dockerignore"],
+    })
+    : createDefaultScanPolicy();
   const scan = await runKernelWorkspaceScan(fixturePath, {
     captureStageTimings: (GRAPH_RELEASE_FIXTURE_IDS as readonly string[]).includes(fixtureName),
+    scanPolicy,
   });
   return {
     fixture: fixtureName,

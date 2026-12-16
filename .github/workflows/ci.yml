@@ -14,7 +14,8 @@ permissions:
 jobs:
   test:
     name: Build, tests, gate, and e2e smoke
-    runs-on: ubuntu-latest
+    # Playwright 1.60 has Chromium dependencies for 24.04, not 26.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
 
     steps:
@@ -35,11 +36,14 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Build Roslyn semantic helper
-        run: npm run build:roslyn-helper --workspace=packages/backend
+      - name: Restore and build Roslyn semantic helper on the clean runner
+        run: npm run build:roslyn-helper --workspace=packages/backend -- --restore
 
       - name: Typecheck shared
         run: npm run build --workspace=packages/shared
+
+      - name: Build kernel before its consumers
+        run: npm run build --workspace=packages/kernel
 
       - name: Typecheck SDK
         run: npm run build --workspace=packages/sdk

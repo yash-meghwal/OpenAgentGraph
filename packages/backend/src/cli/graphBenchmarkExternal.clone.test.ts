@@ -60,6 +60,7 @@ describe("graph:benchmark:external clone mode", () => {
       "--json",
     ]);
 
+    if (!("ok" in payload)) throw new Error("Expected the legacy scorecard.");
     expect(payload.ok).toBe(true);
     expect(mockClone).toHaveBeenCalledWith("https://github.com/example/repo.git", expect.any(Object));
     expect(mockCleanup).toHaveBeenCalledWith(fakeCloneRoot);

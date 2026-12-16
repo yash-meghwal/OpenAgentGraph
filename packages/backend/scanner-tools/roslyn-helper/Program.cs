@@ -167,7 +167,17 @@ internal static class SemanticAnalyzer
                 MSBuildLocator.RegisterInstance(instances[0]);
             }
 
-            using var workspace = MSBuildWorkspace.Create();
+            // Divert MSBuild intermediate/output under a temp directory so analyzing
+            // fixture workspaces never pollutes tracked source trees with obj/bin.
+            var intermediateRoot = Path.Combine(Path.GetTempPath(), "oag-roslyn-msbuild", Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(intermediateRoot);
+            var msbuildProperties = new Dictionary<string, string>
+            {
+                ["BaseIntermediateOutputPath"] = Path.Combine(intermediateRoot, "obj") + Path.DirectorySeparatorChar,
+                ["BaseOutputPath"] = Path.Combine(intermediateRoot, "bin") + Path.DirectorySeparatorChar,
+                ["MSBuildProjectExtensionsPath"] = Path.Combine(intermediateRoot, "extensions") + Path.DirectorySeparatorChar,
+            };
+            using var workspace = MSBuildWorkspace.Create(msbuildProperties);
             Solution? solution = null;
             if (!string.IsNullOrWhiteSpace(request.SolutionPath))
             {

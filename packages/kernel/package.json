@@ -1,0 +1,258 @@
+{
+  "name": "@openagentgraph/kernel",
+  "version": "1.8.0",
+  "description": "Deterministic offline scanner and static graph construction for OpenAgentGraph.",
+  "license": "AGPL-3.0-only",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json",
+    "./cli/doctor.js": {
+      "types": "./dist/cli/doctor.d.ts",
+      "default": "./dist/cli/doctor.js"
+    },
+    "./cli/dogfood.js": {
+      "types": "./dist/cli/dogfood.d.ts",
+      "default": "./dist/cli/dogfood.js"
+    },
+    "./cli/graphArtifactsWrite.js": {
+      "types": "./dist/cli/graphArtifactsWrite.d.ts",
+      "default": "./dist/cli/graphArtifactsWrite.js"
+    },
+    "./cli/graphCheck.js": {
+      "types": "./dist/cli/graphCheck.d.ts",
+      "default": "./dist/cli/graphCheck.js"
+    },
+    "./cli/graphContext.js": {
+      "types": "./dist/cli/graphContext.d.ts",
+      "default": "./dist/cli/graphContext.js"
+    },
+    "./cli/graphDocsCheck.js": {
+      "types": "./dist/cli/graphDocsCheck.d.ts",
+      "default": "./dist/cli/graphDocsCheck.js"
+    },
+    "./cli/graphExplain.js": {
+      "types": "./dist/cli/graphExplain.d.ts",
+      "default": "./dist/cli/graphExplain.js"
+    },
+    "./cli/graphExport.js": {
+      "types": "./dist/cli/graphExport.d.ts",
+      "default": "./dist/cli/graphExport.js"
+    },
+    "./cli/graphHarnessMetadata.js": {
+      "types": "./dist/cli/graphHarnessMetadata.d.ts",
+      "default": "./dist/cli/graphHarnessMetadata.js"
+    },
+    "./cli/graphHarnessSnapshot.js": {
+      "types": "./dist/cli/graphHarnessSnapshot.d.ts",
+      "default": "./dist/cli/graphHarnessSnapshot.js"
+    },
+    "./cli/graphLearn.js": {
+      "types": "./dist/cli/graphLearn.d.ts",
+      "default": "./dist/cli/graphLearn.js"
+    },
+    "./cli/graphPath.js": {
+      "types": "./dist/cli/graphPath.d.ts",
+      "default": "./dist/cli/graphPath.js"
+    },
+    "./cli/graphQuery.js": {
+      "types": "./dist/cli/graphQuery.d.ts",
+      "default": "./dist/cli/graphQuery.js"
+    },
+    "./cli/graphRetrieve.js": {
+      "types": "./dist/cli/graphRetrieve.d.ts",
+      "default": "./dist/cli/graphRetrieve.js"
+    },
+    "./cli/graphScorecard.js": {
+      "types": "./dist/cli/graphScorecard.d.ts",
+      "default": "./dist/cli/graphScorecard.js"
+    },
+    "./cli/graphUpdate.js": {
+      "types": "./dist/cli/graphUpdate.d.ts",
+      "default": "./dist/cli/graphUpdate.js"
+    },
+    "./cli/graphWorkspace.js": {
+      "types": "./dist/cli/graphWorkspace.d.ts",
+      "default": "./dist/cli/graphWorkspace.js"
+    },
+    "./cli/offlineGraphExport.js": {
+      "types": "./dist/cli/offlineGraphExport.d.ts",
+      "default": "./dist/cli/offlineGraphExport.js"
+    },
+    "./cli/productGraphDataDir.js": {
+      "types": "./dist/cli/productGraphDataDir.d.ts",
+      "default": "./dist/cli/productGraphDataDir.js"
+    },
+    "./productGraphHandoffTrust.js": {
+      "types": "./dist/productGraphHandoffTrust.d.ts",
+      "default": "./dist/productGraphHandoffTrust.js"
+    },
+    "./scanner/codeScanner.js": {
+      "types": "./dist/scanner/codeScanner.d.ts",
+      "default": "./dist/scanner/codeScanner.js"
+    },
+    "./scanner/kernel/analyzerHelperRunner.js": {
+      "types": "./dist/scanner/kernel/analyzerHelperRunner.d.ts",
+      "default": "./dist/scanner/kernel/analyzerHelperRunner.js"
+    },
+    "./scanner/kernel/composerProjectParsing.js": {
+      "types": "./dist/scanner/kernel/composerProjectParsing.d.ts",
+      "default": "./dist/scanner/kernel/composerProjectParsing.js"
+    },
+    "./scanner/kernel/cppParsing.js": {
+      "types": "./dist/scanner/kernel/cppParsing.d.ts",
+      "default": "./dist/scanner/kernel/cppParsing.js"
+    },
+    "./scanner/kernel/cppProjectParsing.js": {
+      "types": "./dist/scanner/kernel/cppProjectParsing.d.ts",
+      "default": "./dist/scanner/kernel/cppProjectParsing.js"
+    },
+    "./scanner/kernel/cppStructuralLite.js": {
+      "types": "./dist/scanner/kernel/cppStructuralLite.d.ts",
+      "default": "./dist/scanner/kernel/cppStructuralLite.js"
+    },
+    "./scanner/kernel/dartParsing.js": {
+      "types": "./dist/scanner/kernel/dartParsing.d.ts",
+      "default": "./dist/scanner/kernel/dartParsing.js"
+    },
+    "./scanner/kernel/dartProjectParsing.js": {
+      "types": "./dist/scanner/kernel/dartProjectParsing.d.ts",
+      "default": "./dist/scanner/kernel/dartProjectParsing.js"
+    },
+    "./scanner/kernel/dartStructuralLite.js": {
+      "types": "./dist/scanner/kernel/dartStructuralLite.d.ts",
+      "default": "./dist/scanner/kernel/dartStructuralLite.js"
+    },
+    "./scanner/kernel/documentationScanner.js": {
+      "types": "./dist/scanner/kernel/documentationScanner.d.ts",
+      "default": "./dist/scanner/kernel/documentationScanner.js"
+    },
+    "./scanner/kernel/dotnetRoslynSemantic.js": {
+      "types": "./dist/scanner/kernel/dotnetRoslynSemantic.d.ts",
+      "default": "./dist/scanner/kernel/dotnetRoslynSemantic.js"
+    },
+    "./scanner/kernel/dotnetScanner.js": {
+      "types": "./dist/scanner/kernel/dotnetScanner.d.ts",
+      "default": "./dist/scanner/kernel/dotnetScanner.js"
+    },
+    "./scanner/kernel/ecosystemScanner.js": {
+      "types": "./dist/scanner/kernel/ecosystemScanner.d.ts",
+      "default": "./dist/scanner/kernel/ecosystemScanner.js"
+    },
+    "./scanner/kernel/gameEngineProjectParsing.js": {
+      "types": "./dist/scanner/kernel/gameEngineProjectParsing.d.ts",
+      "default": "./dist/scanner/kernel/gameEngineProjectParsing.js"
+    },
+    "./scanner/kernel/gameEngineStructuralLite.js": {
+      "types": "./dist/scanner/kernel/gameEngineStructuralLite.d.ts",
+      "default": "./dist/scanner/kernel/gameEngineStructuralLite.js"
+    },
+    "./scanner/kernel/godotParsing.js": {
+      "types": "./dist/scanner/kernel/godotParsing.d.ts",
+      "default": "./dist/scanner/kernel/godotParsing.js"
+    },
+    "./scanner/kernel/gradleProjectParsing.js": {
+      "types": "./dist/scanner/kernel/gradleProjectParsing.d.ts",
+      "default": "./dist/scanner/kernel/gradleProjectParsing.js"
+    },
+    "./scanner/kernel/graphExternalBenchmarkRunner.js": {
+      "types": "./dist/scanner/kernel/graphExternalBenchmarkRunner.d.ts",
+      "default": "./dist/scanner/kernel/graphExternalBenchmarkRunner.js"
+    },
+    "./scanner/kernel/graphFingerprints.js": {
+      "types": "./dist/scanner/kernel/graphFingerprints.d.ts",
+      "default": "./dist/scanner/kernel/graphFingerprints.js"
+    },
+    "./scanner/kernel/graphIncrementalScan.js": {
+      "types": "./dist/scanner/kernel/graphIncrementalScan.d.ts",
+      "default": "./dist/scanner/kernel/graphIncrementalScan.js"
+    },
+    "./scanner/kernel/graphUpdateBenchmarkRunner.js": {
+      "types": "./dist/scanner/kernel/graphUpdateBenchmarkRunner.d.ts",
+      "default": "./dist/scanner/kernel/graphUpdateBenchmarkRunner.js"
+    },
+    "./scanner/kernel/ignoreEngine.js": {
+      "types": "./dist/scanner/kernel/ignoreEngine.d.ts",
+      "default": "./dist/scanner/kernel/ignoreEngine.js"
+    },
+    "./scanner/kernel/javaKotlinSemanticLite.js": {
+      "types": "./dist/scanner/kernel/javaKotlinSemanticLite.d.ts",
+      "default": "./dist/scanner/kernel/javaKotlinSemanticLite.js"
+    },
+    "./scanner/kernel/phpSemanticLite.js": {
+      "types": "./dist/scanner/kernel/phpSemanticLite.d.ts",
+      "default": "./dist/scanner/kernel/phpSemanticLite.js"
+    },
+    "./scanner/kernel/roslynHelperPreparation.js": {
+      "types": "./dist/scanner/kernel/roslynHelperPreparation.d.ts",
+      "default": "./dist/scanner/kernel/roslynHelperPreparation.js"
+    },
+    "./scanner/kernel/rubyProjectParsing.js": {
+      "types": "./dist/scanner/kernel/rubyProjectParsing.d.ts",
+      "default": "./dist/scanner/kernel/rubyProjectParsing.js"
+    },
+    "./scanner/kernel/rubySemanticLite.js": {
+      "types": "./dist/scanner/kernel/rubySemanticLite.d.ts",
+      "default": "./dist/scanner/kernel/rubySemanticLite.js"
+    },
+    "./scanner/kernel/scanKernel.js": {
+      "types": "./dist/scanner/kernel/scanKernel.d.ts",
+      "default": "./dist/scanner/kernel/scanKernel.js"
+    },
+    "./scanner/kernel/scannerRegistry.js": {
+      "types": "./dist/scanner/kernel/scannerRegistry.d.ts",
+      "default": "./dist/scanner/kernel/scannerRegistry.js"
+    },
+    "./scanner/kernel/scriptScanner.js": {
+      "types": "./dist/scanner/kernel/scriptScanner.d.ts",
+      "default": "./dist/scanner/kernel/scriptScanner.js"
+    },
+    "./scanner/kernel/swiftProjectParsing.js": {
+      "types": "./dist/scanner/kernel/swiftProjectParsing.d.ts",
+      "default": "./dist/scanner/kernel/swiftProjectParsing.js"
+    },
+    "./scanner/kernel/swiftStructuralLite.js": {
+      "types": "./dist/scanner/kernel/swiftStructuralLite.d.ts",
+      "default": "./dist/scanner/kernel/swiftStructuralLite.js"
+    },
+    "./scanner/kernel/unifiedGraph.js": {
+      "types": "./dist/scanner/kernel/unifiedGraph.d.ts",
+      "default": "./dist/scanner/kernel/unifiedGraph.js"
+    },
+    "./scanner/kernel/workspaceDetection.js": {
+      "types": "./dist/scanner/kernel/workspaceDetection.d.ts",
+      "default": "./dist/scanner/kernel/workspaceDetection.js"
+    },
+    "./scanner/scannerHygiene.js": {
+      "types": "./dist/scanner/scannerHygiene.d.ts",
+      "default": "./dist/scanner/scannerHygiene.js"
+    },
+    "./scanner/scanProgress.js": {
+      "types": "./dist/scanner/scanProgress.d.ts",
+      "default": "./dist/scanner/scanProgress.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "scripts": {
+    "build": "tsc",
+    "prepack": "npm run build",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@openagentgraph/shared": "1.8.0",
+    "typescript": "^5.4.5"
+  },
+  "devDependencies": {
+    "@types/node": "^20.12.7",
+    "vitest": "^4.1.8"
+  }
+}

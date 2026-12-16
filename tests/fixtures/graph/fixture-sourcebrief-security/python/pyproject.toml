@@ -1,0 +1,7 @@
+[project]
+name = "fixture-sourcebrief-python"
+version = "0.0.0"
+description = "Synthetic Python backend for mixed-language security fixture"
+
+[tool.pytest.ini_options]
+testpaths = ["."]

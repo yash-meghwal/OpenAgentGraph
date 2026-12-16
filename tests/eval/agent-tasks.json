@@ -1,0 +1,141 @@
+{
+  "tasks": [
+    {
+      "id": "remeda-1049",
+      "repo": "remeda/remeda",
+      "category": "typescript",
+      "split": "held-out",
+      "pullRequest": "https://github.com/remeda/remeda/pull/1049",
+      "parentCommit": "addddc1500b72fe43fbd578744c95d79e8b191cd",
+      "fixCommit": "28f447a7805e8f67c7aaaba6c740065e34358bf2",
+      "goal": "When grouping or counting by a key like toString or valueOf, inherited Object methods interfere with the result. Make groupBy and countBy treat those keys like ordinary categories without changing the handling of undefined.",
+      "changedFiles": [
+        "packages/remeda/src/countBy.ts",
+        "packages/remeda/src/groupBy.ts"
+      ],
+      "testFiles": [
+        "packages/remeda/src/countBy.test.ts",
+        "packages/remeda/src/groupBy.test.ts"
+      ]
+    },
+    {
+      "id": "attrs-1417",
+      "repo": "python-attrs/attrs",
+      "category": "python",
+      "split": "held-out",
+      "pullRequest": "https://github.com/python-attrs/attrs/pull/1417",
+      "parentCommit": "19943b775d40c018e844f2cb1728442f58112a3b",
+      "fixCommit": "3b0378dd66d33ebddb52be85b8c4aac6a914b1a2",
+      "goal": "A generator used as field_transformer can leave the class with missing fields. Support one-shot iterators so the generated constructor, attribute metadata and defaults reflect the transformed fields.",
+      "changedFiles": [
+        "src/attr/_make.py"
+      ],
+      "testFiles": [
+        "tests/test_hooks.py"
+      ]
+    },
+    {
+      "id": "remeda-1055",
+      "repo": "remeda/remeda",
+      "category": "typescript",
+      "split": "held-out",
+      "pullRequest": "https://github.com/remeda/remeda/pull/1055",
+      "parentCommit": "b6562be98e8bfab1b3620b1517aa5c63210d37ed",
+      "fixCommit": "ab2ac3918dda4b7589a9a718e8659820393ff653",
+      "goal": "Decimal rounding sometimes goes the wrong way on half steps (for example, 2.135 at two decimal places). Fix precision handling in round, floor and ceil without breaking negative precision or non-finite values.",
+      "changedFiles": [
+        "packages/remeda/src/internal/withPrecision.ts"
+      ],
+      "testFiles": [
+        "packages/remeda/src/round.test.ts"
+      ]
+    },
+    {
+      "id": "attrs-1406",
+      "repo": "python-attrs/attrs",
+      "category": "python",
+      "split": "held-out",
+      "pullRequest": "https://github.com/python-attrs/attrs/pull/1406",
+      "parentCommit": "5820ce717ed3f6047409845004a3ec004ec1574d",
+      "fixCommit": "75723b7720952ac0a4c7d3e277b6714ba55ded18",
+      "goal": "Make dynamic classes created by make_class follow Python identifier normalization for Unicode class and field names. Construction by normalized keyword and attribute access should work just as for a class declaration.",
+      "changedFiles": [
+        "src/attr/_make.py"
+      ],
+      "testFiles": [
+        "tests/test_make.py"
+      ]
+    },
+    {
+      "id": "remeda-1139",
+      "repo": "remeda/remeda",
+      "category": "typescript",
+      "split": "held-out",
+      "pullRequest": "https://github.com/remeda/remeda/pull/1139",
+      "parentCommit": "689f12e49995f8eb7b665962d09857d86078ded5",
+      "fixCommit": "d7aae6ef54808bc4cd696f22985c1c6b005bb56e",
+      "goal": "Deep cloning loses built-in objects such as File and Map. Preserve their contents and produce independent copies, including when nested. Keep function references and circular plain-object support.",
+      "changedFiles": [
+        "packages/remeda/src/clone.ts"
+      ],
+      "testFiles": [
+        "packages/remeda/src/clone.test.ts"
+      ]
+    },
+    {
+      "id": "attrs-1592",
+      "repo": "python-attrs/attrs",
+      "category": "python",
+      "split": "held-out",
+      "pullRequest": "https://github.com/python-attrs/attrs/pull/1592",
+      "parentCommit": "d3a98cf05ab15769003dcca3eae91cdd6504b83b",
+      "fixCommit": "4b5b295bb815bf845fa3570bf63781a88212db40",
+      "goal": "Support generator functions as on_setattr hooks. On assignment run to the first yield, store the yielded value, then resume so the hook sees the new value. Keep normal hooks working and do not call hooks on initial construction.",
+      "changedFiles": [
+        "src/attr/_compat.py",
+        "src/attr/_make.py",
+        "src/attr/_next_gen.py",
+        "src/attr/setters.py",
+        "src/attrs/__init__.pyi"
+      ],
+      "testFiles": [
+        "tests/test_compat.py",
+        "tests/test_setattr.py"
+      ]
+    },
+    {
+      "id": "remeda-1001",
+      "repo": "remeda/remeda",
+      "category": "typescript",
+      "split": "held-out",
+      "pullRequest": "https://github.com/remeda/remeda/pull/1001",
+      "parentCommit": "ba9c377bf620808b62ad4bf7604ca9e33a24601f",
+      "fixCommit": "5042ccf6676d4bab35164c70c1f9eaf9b47737c8",
+      "goal": "uniqueWith wrongly drops entries when the comparator says an element is not equal to itself. Keep those entries, preserve first occurrence order for actual duplicates, and handle both direct and curried calls.",
+      "changedFiles": [
+        "src/uniqueWith.ts"
+      ],
+      "testFiles": [
+        "src/uniqueWith.test.ts"
+      ]
+    },
+    {
+      "id": "attrs-1509",
+      "repo": "python-attrs/attrs",
+      "category": "python",
+      "split": "held-out",
+      "pullRequest": "https://github.com/python-attrs/attrs/pull/1509",
+      "parentCommit": "f3bcc37c3d2dc3199715f825a86b748c3b3805f9",
+      "fixCommit": "862696afb52fb7c0d47d45e05ec4feb844c11001",
+      "goal": "A field_transformer should see resolved aliases, including inferred aliases for private fields. Renaming a field during transformation should recompute inferred aliases but preserve explicit aliases. Keep keyword construction consistent.",
+      "changedFiles": [
+        "src/attr/_make.py"
+      ],
+      "testFiles": [
+        "tests/test_functional.py",
+        "tests/test_hooks.py",
+        "tests/test_make.py"
+      ]
+    }
+  ]
+}

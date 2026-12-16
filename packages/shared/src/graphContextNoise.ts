@@ -31,18 +31,37 @@ export interface GraphContextNoiseItem {
   path?: string;
   detail: string;
   severity: "low" | "medium" | "high";
+  /**
+   * generated_artifact only: what the warning rests on. `indexed` = a graph node; `git_tracked` =
+   * listed by `git ls-files`; `reported` = a caller-supplied entry that neither the graph nor a Git list verifies.
+   */
+  evidence?: GeneratedArtifactEvidence[];
 }
+
+export type GeneratedArtifactEvidence = "indexed" | "git_tracked" | "reported";
 
 export interface GraphContextNoiseSummary {
   score: number;
   noiseItems: GraphContextNoiseItem[];
   recommendations: string[];
+  /** Noise items removed from noiseItems to fit a context budget (the score still reflects all of them). */
+  itemsOmittedByBudget?: number;
 }
 
 export interface ContextNoiseDiagnostics {
   brokenDocLinkCount?: number;
   largeFilePaths?: string[];
+  /**
+   * Generated paths reported as tracked or indexed. Entries the graph indexes are charged as `indexed`;
+   * without gitTrackedGeneratedPaths, the remaining entries are charged as `reported`.
+   */
   trackedGeneratedPaths?: string[];
+  /**
+   * Generated paths `git ls-files` listed, when Git's file list was obtained (possibly empty).
+   * When present, a trackedGeneratedPaths entry is charged only if Git lists it or the graph indexes it;
+   * absent means Git state is unknown, which is neither tracking nor untracked evidence.
+   */
+  gitTrackedGeneratedPaths?: string[];
   rootPlanFiles?: string[];
   gitignoreMissingPatterns?: string[];
   instructionConflicts?: string[];
@@ -72,6 +91,18 @@ function isGeneratedNoisePath(path: string) {
   return CONTEXT_NOISE_GENERATED_PATH_PATTERNS.some((pattern) => pattern.test(path));
 }
 
+export const GENERATED_ARTIFACT_EXCLUDE_RECOMMENDATION =
+  "Exclude generated artifacts from the scan: drop --include patterns for generated output and rely on default exclusions or ignore rules.";
+
+function generatedArtifactDetail(evidence: ReadonlySet<GeneratedArtifactEvidence>) {
+  if (evidence.has("reported")) return "Tracked or indexed generated artifact likely to pollute agent context.";
+  if (evidence.has("indexed") && evidence.has("git_tracked")) {
+    return "Generated artifact tracked by Git and indexed in the graph; likely to pollute agent context.";
+  }
+  if (evidence.has("indexed")) return "Generated artifact indexed in the graph; likely to pollute agent context.";
+  return "Generated artifact tracked by Git (not indexed in this graph); it can still reach agents that read the repository.";
+}
+
 function countBrokenDocDiagnostics(diagnostics: string[]) {
   return diagnostics.filter((line) => /Broken doc (?:link|anchor)/i.test(line)).length;
 }
@@ -85,24 +116,56 @@ export function evaluateContextNoise(
   const recommendations: string[] = [];
   let penalty = 0;
 
-  const generatedPaths = [
-    ...indexedPaths.filter((path) => isGeneratedNoisePath(path)),
-    ...(diagnostics.trackedGeneratedPaths ?? []).map(normalizePath),
-  ];
-  for (const path of [...new Set(generatedPaths)]) {
+  // Each generated path is charged once, for the evidence behind it: a graph node, Git's file list, or
+  // (legacy callers) a reported tracked-or-indexed list. Filesystem presence alone is never evidence.
+  const indexedPathSet = new Set(indexedPaths);
+  const gitTracked = diagnostics.gitTrackedGeneratedPaths
+    ? new Set(diagnostics.gitTrackedGeneratedPaths.map(normalizePath))
+    : undefined;
+  const generatedEvidence = new Map<string, Set<GeneratedArtifactEvidence>>();
+  const addEvidence = (path: string, evidence: GeneratedArtifactEvidence) => {
+    const existing = generatedEvidence.get(path) ?? new Set<GeneratedArtifactEvidence>();
+    existing.add(evidence);
+    generatedEvidence.set(path, existing);
+  };
+  for (const path of indexedPaths) {
+    if (isGeneratedNoisePath(path)) addEvidence(path, "indexed");
+  }
+  for (const path of (diagnostics.trackedGeneratedPaths ?? []).map(normalizePath)) {
+    // The graph proves indexing wherever it can; "reported" is kept only for entries it cannot verify.
+    if (indexedPathSet.has(path)) addEvidence(path, "indexed");
+    if (gitTracked) {
+      if (gitTracked.has(path)) addEvidence(path, "git_tracked");
+    } else if (!indexedPathSet.has(path)) {
+      addEvidence(path, "reported");
+    }
+  }
+  for (const path of gitTracked ?? []) addEvidence(path, "git_tracked");
+
+  let anyTrackingEvidence = false;
+  let anyIndexedEvidence = false;
+  for (const [path, evidenceSet] of generatedEvidence) {
+    const evidence = (["indexed", "git_tracked", "reported"] as const).filter((entry) => evidenceSet.has(entry));
     const severity: GraphContextNoiseItem["severity"] =
       path.includes("node_modules") || path.includes(".oag") ? "high" : "medium";
     noiseItems.push({
       kind: "generated_artifact",
       path,
-      detail: "Tracked or indexed generated artifact likely to pollute agent context.",
+      detail: generatedArtifactDetail(evidenceSet),
       severity,
+      evidence,
     });
     penalty += CONTEXT_NOISE_SEVERITY_PENALTY[severity];
+    if (evidenceSet.has("git_tracked") || evidenceSet.has("reported")) anyTrackingEvidence = true;
+    if (evidenceSet.has("indexed")) anyIndexedEvidence = true;
   }
-  if (generatedPaths.length > 0) {
+  if (anyTrackingEvidence) {
     recommendations.push("Stop tracking generated artifacts; add dist/build/coverage/.oag to .gitignore.");
   }
+  if (anyIndexedEvidence) {
+    recommendations.push(GENERATED_ARTIFACT_EXCLUDE_RECOMMENDATION);
+  }
+  const generatedPaths = [...generatedEvidence.keys()];
 
   const largeFiles = diagnostics.largeFilePaths ?? indexedPaths.filter((path) => {
     const bytes = graph.nodes.find((node) => normalizePath(node.path ?? node.label) === path)
@@ -122,18 +185,29 @@ export function evaluateContextNoise(
 
   const stalePlans = diagnostics.rootPlanFiles
     ?? indexedPaths.filter((path) => !path.includes("/") && CONTEXT_NOISE_STALE_PLAN_PATTERN.test(path));
+  const largeFileSet = new Set((diagnostics.largeFilePaths ?? []).map(normalizePath));
   for (const path of stalePlans) {
-    const severity: GraphContextNoiseItem["severity"] = "low";
+    const normalized = normalizePath(path);
+    // Oversized stale plans are high-severity (Slice 5A); small ones remain medium.
+    const isLarge = largeFileSet.has(normalized)
+      || (() => {
+        const bytes = graph.nodes.find((node) => normalizePath(node.path ?? node.label) === normalized)
+          ?.metadata?.fileSizeBytes;
+        return typeof bytes === "number" && bytes >= CONTEXT_NOISE_LARGE_FILE_BYTES;
+      })();
+    const severity: GraphContextNoiseItem["severity"] = isLarge ? "high" : "medium";
     noiseItems.push({
       kind: "stale_plan",
-      path,
-      detail: "Stale plan/report file at repo root can mislead agents.",
+      path: normalized,
+      detail: isLarge
+        ? "Large stale plan/report at repo root can dominate agent context and should not outrank source truth."
+        : "Stale plan/report file at repo root can mislead agents.",
       severity,
     });
     penalty += CONTEXT_NOISE_SEVERITY_PENALTY[severity];
   }
   if (stalePlans.length > 0) {
-    recommendations.push("Archive or remove stale root-level plan files after work completes.");
+    recommendations.push("Archive or remove stale root-level plan files after work completes; prefer source and focused tests.");
   }
 
   const brokenDocLinkCount = diagnostics.brokenDocLinkCount ?? countBrokenDocDiagnostics(graph.diagnostics);
@@ -233,7 +307,8 @@ export function formatGraphContextNoiseMarkdown(summary: GraphContextNoiseSummar
     "## Context noise",
     "",
     `- Score: ${summary.score}/100 (higher is cleaner)`,
-    `- Noise items: ${summary.noiseItems.length}`,
+    `- Noise items: ${summary.noiseItems.length + (summary.itemsOmittedByBudget ?? 0)}`
+      + (summary.itemsOmittedByBudget ? ` (${summary.itemsOmittedByBudget} omitted for the context budget)` : ""),
     "",
   ];
 

@@ -14,7 +14,11 @@
 - Not a coding agent, hosted agent platform, or token compressor.
 - Not a paid coordination tier. Base OAG does not require extra product folders or hosted services.
 
-## 60-second npm path
+## 1.8.0 final maintenance candidate (source only)
+
+Active feature development has stopped. See README.md for the three-package build and CHANGELOG.md for compatibility notes. Run `node packages/cli/dist/bin.js --version` after building; expect `1.8.0`.
+
+## Earlier npm distribution (1.7.0)
 
 ```bash
 npx @openagentgraph/cli@1.7.0 doctor --workspace .
@@ -32,7 +36,7 @@ npm run graph:query -- --workspace . "how does auth work?"
 npm run graph:check -- --workspace . --mode hard
 ```
 
-If the npm CLI is installed, use `oag doctor --workspace .`, `oag graph:export --workspace . --offline-only --redact-root`, `oag dogfood --workspace .`, and `oag graph:context --workspace . --goal "orient me" --include-verification --json`.
+If the npm CLI is installed, use `oag doctor --workspace .`, `oag graph:export --workspace . --offline-only --redact-root`, `oag dogfood --workspace .` (offline static only — not Product Graph/SQLite), and `oag graph:context --workspace . --goal "orient me" --include-verification --json`. Full Product Graph dogfood remains `npm run dogfood -- --workspace .` in this monorepo.
 
 ## Read these files first
 
@@ -64,9 +68,10 @@ If the npm CLI is installed, use `oag doctor --workspace .`, `oag graph:export -
 | Command | When |
 | --- | --- |
 | `doctor` | Versions, workspace access, agentic readiness summary, next commands |
-| `dogfood` | Full Base dogfood pass on an external workspace (no provider key) |
+| `dogfood` | Offline static dogfood (scan/export; no Product Graph/SQLite). Full monorepo dogfood: `npm run dogfood` |
+
 | `graph:export` | Create or refresh static artifacts |
-| `graph:context` | Bounded agent context pack for a goal; add `--include-verification` for verify plan |
+| `graph:context` | Bounded agent context pack with a verification plan by default; pass `--no-verification` to omit it |
 | `graph:query` | Neighborhood search; use `--mode code`, `--mode docs`, or `--mode balanced` |
 | `graph:path` | Ranked route between two targets |
 | `graph:explain` | Node/file neighborhood summary |
@@ -77,7 +82,7 @@ If the npm CLI is installed, use `oag doctor --workspace .`, `oag graph:export -
 | `graph:retrieve` | Deeper lookup by `oag:*` retrieval id |
 | `graph:scorecard` | Reproducible public benchmark proof; `--agentic-sdlc` for harness scorecard |
 
-Published npm entry point: `oag <command>`. Repo scripts mirror the same backend CLIs.
+The 1.8.0 CLI resolves commands from the kernel, not the backend. Repository scripts also expose historical backend workflows.
 
 ## MCP tools
 
@@ -86,7 +91,7 @@ Run `npm run oag:mcp` for stdio MCP with: `oag_export`, `oag_query`, `oag_path`,
 ## Release proof
 
 - Regenerate measured gates with `npm run verify:graph` and `npm run graph:scorecard`.
-- See `docs/BENCHMARKS.md` for the full v1.7 public scorecard table.
+- See `docs/BENCHMARKS.md` for the paired pilot and its limitations. Neither token nor tool-call savings met the target.
 - Performance and warm/cold numbers are benchmark-specific, not universal latency claims.
 
 ## Do not

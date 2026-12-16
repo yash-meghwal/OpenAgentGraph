@@ -1,6 +1,6 @@
 # @openagentgraph/cli
 
-Public npm CLI facade for OpenAgentGraph **offline** static graph workflows.
+OpenAgentGraph 1.8.0 is the final maintenance candidate for **offline** static graph workflows. Active feature development has stopped. This version is prepared in source; the earlier npm distribution is 1.7.0.
 
 Production dependencies are `@openagentgraph/kernel` and `@openagentgraph/shared` only
 (no backend server, MCP, provider SDKs, or SQLite).
@@ -8,15 +8,13 @@ Production dependencies are `@openagentgraph/kernel` and `@openagentgraph/shared
 ## Requirements
 
 - Node.js >= 20.19.0
-- Optional .NET SDK for Roslyn-backed C# symbol extraction
+- Optional .NET SDK and a separately built Roslyn helper for C# semantic analysis. The tarballs do not contain a helper binary.
 - No provider key required
 - No OpenAgentGraph backend service required
 
-## Install
+## Which version am I running?
 
-```bash
-npm install -g @openagentgraph/cli
-```
+Run `oag --version` for an installed CLI. For this candidate, follow **Local development** below and use `node packages/cli/dist/bin.js` instead of `oag` in the examples. A global install from npm does not test the source checkout.
 
 ## Commands
 
@@ -69,8 +67,9 @@ npm run build --workspace=packages/shared
 npm run build --workspace=packages/kernel
 npm run build --workspace=packages/cli
 node packages/cli/dist/bin.js --help
+node packages/cli/dist/bin.js --version
 ```
 
 ## Packaging status
 
-The CLI's production dependencies are the matching `@openagentgraph/kernel` and `@openagentgraph/shared` package versions (no backend). The package test suite includes an `npm pack --dry-run` file-list check and a clean-pack install smoke test; these are repository tests to run for a given revision, not evidence that a particular published or candidate tarball has been clean-installed.
+After building, run `npm test --workspace=packages/cli`. The packaging test installs the local shared, kernel and CLI tarballs into a fresh temporary project, checks the dependency tree and exact versions, then exercises offline commands on a separate fixture. npm may need network access for third-party dependencies. No registry publication is involved.

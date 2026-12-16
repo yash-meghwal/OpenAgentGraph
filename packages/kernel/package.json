@@ -1,6 +1,6 @@
 {
   "name": "@openagentgraph/kernel",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "description": "Deterministic offline scanner and static graph construction for OpenAgentGraph.",
   "license": "AGPL-3.0-only",
   "main": "./dist/index.js",
@@ -248,7 +248,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@openagentgraph/shared": "1.7.0",
+    "@openagentgraph/shared": "1.8.0",
     "typescript": "^5.4.5"
   },
   "devDependencies": {

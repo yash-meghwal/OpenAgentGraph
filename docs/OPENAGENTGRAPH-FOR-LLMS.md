@@ -72,7 +72,7 @@ Runtime is real source. Do not call it noise. Inspect it for backend, provider, 
 
 ### Orient from a folder only
 
-1. Run (npm-installed CLI works the same with `oag` instead of `npx`):
+1. For the 1.8.0 candidate, use the [source CLI](../README.md#run-the-offline-cli-from-this-source). The commands below use the earlier npm distribution, 1.7.0:
 
 ```bash
 npx @openagentgraph/cli@1.7.0 doctor --workspace .

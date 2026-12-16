@@ -1,5 +1,7 @@
 # OpenAgentGraph Guide For LLM Agents
 
+**1.8.0 final maintenance candidate (unreleased).** Use the [source CLI instructions](README.md#run-the-offline-cli-from-this-source) for this branch. The [changelog](CHANGELOG.md) describes migration and limitations. Active feature development has stopped.
+
 Read this first when Codex, Gemini, or another coding agent opens this repository.
 
 Start with [`llms.txt`](llms.txt) for the compact agent orientation contract, then this file for workflow detail.
@@ -74,7 +76,7 @@ $g.summary | ConvertTo-Json -Depth 6
 
 OAG is the deterministic harness, context, and verification layer — not a coding agent, hosted platform, or token compressor.
 
-60-second npm path for any workspace:
+Earlier npm distribution (1.7.0), not the candidate:
 
 ```bash
 npx @openagentgraph/cli@1.7.0 doctor --workspace .

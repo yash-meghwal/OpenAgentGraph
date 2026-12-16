@@ -7,23 +7,29 @@
 
 OpenAgentGraph scans a local repository and produces a navigable graph, a Markdown handoff and a bounded context pack for a coding task. The offline CLI needs no provider key or running server.
 
-**Maintenance only · December 2026.** Active feature development has stopped. The CLI and scanner are preserved for local use and study. The server, desktop app, frontend and extension are historical components. This source update is not a new npm release.
+**1.8.0 · Final maintenance candidate (unreleased).** This branch prepares the offline CLI, scanner kernel and shared library for local use and study. Active feature development has stopped. The server, desktop app, frontend and editor extension are historical components. The version in this checkout does not imply an npm publication or GitHub release. See the [changelog and migration notes](CHANGELOG.md).
 
 In our [eight-task pilot](docs/CORE-VALIDATION-PLAN.md#decision-stop-active-development-and-preserve-the-core), the same agent passed all eight focused checks with and without a context pack. OAG did not deliver the required 15% reduction in median tokens or tool calls. See the [measurements and limitations](docs/BENCHMARKS.md).
 
 ## Run the offline CLI from this source
 
-With Node.js 20.19 or later and the locked workspace dependencies installed, build the three packages in order:
+Use Node.js 20.19 or later. In a fresh checkout, install the locked dependencies and build the three packages in order. The version command should print `1.8.0`.
 
 ```sh
+npm ci
 npm run build --workspace=packages/shared
 npm run build --workspace=packages/kernel
 npm run build --workspace=packages/cli
+node packages/cli/dist/bin.js --version
 node packages/cli/dist/bin.js graph:export --workspace . --offline-only --redact-root
 node packages/cli/dist/bin.js graph:context --workspace . --goal "understand this repo" --redact-root --json
 ```
 
 The export writes `GRAPH_REPORT.md` and `.oag/` in the target workspace. Keep raw artifacts private: even with root redaction, the saved graph can contain local paths. Check suggested files against the source.
+
+### Verify the candidate packages
+
+After the build, run `npm test --workspace=packages/cli`. This packs the local packages and installs them together in a fresh temporary consumer. It checks the version pins, package contents, absence of backend dependencies, and offline CLI behavior, including a graph update after adding a source file. npm may need network access for third-party dependencies during installation. This check does not publish anything or verify an install from the public registry.
 
 ## Earlier npm distribution (1.7.0)
 
@@ -45,10 +51,10 @@ npm run graph:export -- --workspace . --offline-only --redact-root
 # open .oag/graph.html and read GRAPH_REPORT.md
 ```
 
-After installing the published CLI globally:
+To use the earlier published CLI globally instead of this checkout:
 
 ```bash
-npm install -g @openagentgraph/cli
+npm install -g @openagentgraph/cli@1.7.0
 oag doctor --workspace .
 oag graph:export --workspace . --offline-only --redact-root
 oag graph:context --workspace . --goal "orient me" --include-verification --json

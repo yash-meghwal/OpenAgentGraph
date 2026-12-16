@@ -22,6 +22,7 @@ function spawnNode(args: string[], cwd: string) {
 
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const repoRoot = path.resolve(packageRoot, "../..");
+const releaseVersion = JSON.parse(fs.readFileSync(path.join(repoRoot, "package.json"), "utf8")).version;
 
 function resolveNpmSpawnArgs(args: string[], cwd: string) {
   if (process.platform === "win32") {
@@ -47,9 +48,27 @@ const FORBIDDEN_LS = [
 ];
 
 describe("@openagentgraph/cli packaging", () => {
+  it("keeps workspace versions and internal dependency pins in sync with the lockfile", () => {
+    const lock = JSON.parse(fs.readFileSync(path.join(repoRoot, "package-lock.json"), "utf8"));
+    expect(lock.version).toBe(releaseVersion);
+    const workspaces = fs.readdirSync(path.join(repoRoot, "packages"))
+      .map(name => `packages/${name}`)
+      .filter(dir => fs.existsSync(path.join(repoRoot, dir, "package.json")));
+    for (const dir of ["", ...workspaces]) {
+      const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, dir, "package.json"), "utf8"));
+      expect(pkg.version, pkg.name).toBe(releaseVersion);
+      expect(lock.packages[dir]?.version, pkg.name).toBe(releaseVersion);
+      for (const [name, version] of Object.entries(pkg.dependencies ?? {})) {
+        if (!name.startsWith("@openagentgraph/")) continue;
+        expect(version, `${pkg.name} -> ${name}`).toBe(releaseVersion);
+        expect(lock.packages[dir].dependencies[name]).toBe(releaseVersion);
+      }
+    }
+  });
+
   it("lists only intended publish files in npm pack dry-run", () => {
     const result = runNpm(["pack", "--dry-run", "--json"], packageRoot);
-    expect(result.status).toBe(0);
+    expect(result.status, result.stderr || result.stdout).toBe(0);
     const payload = JSON.parse(result.stdout) as Array<{ files: Array<{ path: string }> }>;
     const packedPaths = payload[0]?.files.map((file) => file.path.replace(/\\/g, "/")) ?? [];
     expect(packedPaths.some((p) => p.startsWith("dist/"))).toBe(true);
@@ -76,21 +95,34 @@ describe("@openagentgraph/cli packaging", () => {
     expect(runNpm(["run", "build"], path.join(repoRoot, "packages", "kernel")).status).toBe(0);
     expect(runNpm(["run", "build"], packageRoot).status).toBe(0);
 
-    const packResult = runNpm(["pack", "--pack-destination", os.tmpdir(), "--json"], packageRoot);
-    expect(packResult.status).toBe(0);
-    const tarball = path.join(os.tmpdir(), (JSON.parse(packResult.stdout) as Array<{ filename: string }>)[0]!.filename);
+    const temp = fs.mkdtempSync(path.join(os.tmpdir(), "oag-cli-clean-"));
+    const packages = ["shared", "kernel", "cli"];
+    const tarballs = packages.map(name => {
+      const result = runNpm(["pack", "--pack-destination", temp, "--json"], path.join(repoRoot, "packages", name));
+      expect(result.status, result.stderr || result.stdout).toBe(0);
+      const [pack] = JSON.parse(result.stdout);
+      expect(pack.name).toBe(`@openagentgraph/${name}`);
+      expect(pack.version).toBe(releaseVersion);
+      for (const file of pack.files) {
+        expect(file.path).toMatch(/^(?:package\.json|README\.md|LICENSE(?:\.md)?|dist\/.+\.(?:js|d\.ts))$/);
+        expect(file.path).not.toMatch(/\.test\.(js|d\.ts)$/);
+      }
+      return path.join(temp, pack.filename);
+    });
 
-    const sharedPack = runNpm(["pack", "--pack-destination", os.tmpdir(), "--json"], path.join(repoRoot, "packages", "shared"));
-    const kernelPack = runNpm(["pack", "--pack-destination", os.tmpdir(), "--json"], path.join(repoRoot, "packages", "kernel"));
-    expect(sharedPack.status).toBe(0);
-    expect(kernelPack.status).toBe(0);
-    const sharedTarball = path.join(os.tmpdir(), (JSON.parse(sharedPack.stdout) as Array<{ filename: string }>)[0]!.filename);
-    const kernelTarball = path.join(os.tmpdir(), (JSON.parse(kernelPack.stdout) as Array<{ filename: string }>)[0]!.filename);
-
-    const installDir = fs.mkdtempSync(path.join(os.tmpdir(), "oag-cli-clean-"));
+    const installDir = path.join(temp, "consumer");
+    fs.mkdirSync(installDir);
+    fs.writeFileSync(path.join(installDir, "package.json"), '{"private":true}\n');
     // Decisive clean install: shared + kernel + cli ONLY (no backend tarball).
-    const installResult = runNpm(["install", "--no-save", tarball, sharedTarball, kernelTarball], installDir);
+    const installResult = runNpm(["install", "--no-save", "--no-audit", "--no-fund", ...tarballs], installDir);
     expect(installResult.status, installResult.stderr || installResult.stdout).toBe(0);
+    for (const name of packages) {
+      const dir = path.join(installDir, "node_modules", "@openagentgraph", name);
+      expect(fs.lstatSync(dir).isSymbolicLink()).toBe(false);
+      const pkg = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
+      expect(pkg.name).toBe(`@openagentgraph/${name}`);
+      expect(pkg.version).toBe(releaseVersion);
+    }
 
     const lsResult = runNpm(["ls", "--omit=dev", "--all", "--json"], installDir);
     expect(lsResult.status).toBe(0);
@@ -109,6 +141,7 @@ describe("@openagentgraph/cli packaging", () => {
     const versionResult = spawnNode([oagBin, "--version"], installDir);
     expect(versionResult.status).toBe(0);
     expect(versionResult.stdout.trim()).toMatch(/^\d+\.\d+\.\d+/);
+    expect(versionResult.stdout.trim()).toBe(releaseVersion);
 
     // Every advertised command has a packaged kernel entrypoint.
     for (const command of OAG_CLI_COMMANDS) {
@@ -138,7 +171,8 @@ describe("@openagentgraph/cli packaging", () => {
       expect(fs.existsSync(entry), command).toBe(true);
     }
 
-    const fixtureRoot = path.join(repoRoot, "tests", "fixtures", "graph", "fixture-empty");
+    const fixtureRoot = path.join(temp, "fixture");
+    fs.mkdirSync(fixtureRoot);
 
     const exportResult = spawnNode(
       [oagBin, "graph:export", "--workspace", fixtureRoot, "--offline-only"],
@@ -189,6 +223,33 @@ describe("@openagentgraph/cli packaging", () => {
     expect(dogfoodPayload.databaseUsed).toBe(false);
     expect(dogfoodPayload.artifactWritten).toBe(false);
     expect(dogfoodPayload.outputPath).toBeUndefined();
+
+    // Grow the empty fixture and verify the installed CLI reads the newly saved graph.
+    fs.writeFileSync(path.join(fixtureRoot, "invoice.ts"), "export const totalInvoice = () => 42;\n");
+    function updateGraph() {
+      const result = spawnNode([oagBin, "graph:update", "--workspace", fixtureRoot, "--report", "--json"], installDir);
+      expect(result.status, result.stderr || result.stdout).toBe(0);
+      return JSON.parse(result.stdout);
+    }
+    const savedNodes = () => JSON.parse(fs.readFileSync(path.join(fixtureRoot, ".oag", "graph.json"), "utf8")).nodes;
+    // Switching scanner profiles can trigger a full scan before the file diff is computed.
+    expect(updateGraph()).toMatchObject({ status: "graph_update_complete", mode: "full" });
+    expect(savedNodes()).toContainEqual(expect.objectContaining({ kind: "code_file", path: "invoice.ts" }));
+
+    const refreshed = spawnNode(
+      [oagBin, "graph:context", "--workspace", fixtureRoot, "--goal", "totalInvoice", "--json"],
+      installDir
+    );
+    expect(refreshed.status, refreshed.stderr || refreshed.stdout).toBe(0);
+    const context = JSON.parse(refreshed.stdout);
+    expect(context).toMatchObject({ status: "graph_context_ready", budget: 12_000, fromCache: true });
+    expect(refreshed.stdout.trimEnd().length).toBeLessThanOrEqual(context.budget);
+    expect(context.readFirstNodes).toContainEqual(expect.objectContaining({ path: "invoice.ts" }));
+
+    // Within the same profile the added file must appear in both the plan and the saved graph.
+    fs.writeFileSync(path.join(fixtureRoot, "refund.ts"), "export const refundInvoice = () => 0;\n");
+    expect(updateGraph()).toMatchObject({ status: "graph_update_complete", added: ["refund.ts"] });
+    expect(savedNodes()).toContainEqual(expect.objectContaining({ kind: "code_file", path: "refund.ts" }));
 
     // Monorepo resolveOagCliEntry still works in-workspace.
     for (const command of OAG_CLI_COMMANDS) {

@@ -32,7 +32,9 @@ OAG scores and surfaces these gaps deterministically. No provider key, no hosted
 
 Base OAG installs from npm. No extra product folders or coordination tier required.
 
-## 60-second npm path
+## Earlier npm distribution (1.7.0)
+
+For the 1.8.0 maintenance candidate, use the [source CLI](../README.md#run-the-offline-cli-from-this-source) instead of the published package below.
 
 ```bash
 npx @openagentgraph/cli@1.7.0 doctor --workspace .

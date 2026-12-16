@@ -14,7 +14,8 @@ permissions:
 jobs:
   test:
     name: Build, tests, gate, and e2e smoke
-    runs-on: ubuntu-latest
+    # Playwright 1.60 has Chromium dependencies for 24.04, not 26.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
 
     steps:

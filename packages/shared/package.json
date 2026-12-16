@@ -1,6 +1,7 @@
 {
   "name": "@openagentgraph/shared",
   "version": "1.7.0",
+  "license": "AGPL-3.0-only",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
@@ -22,7 +23,11 @@
     "test": "vitest run"
   },
   "devDependencies": {
+    "@types/js-yaml": "4.0.9",
     "typescript": "^5.4.5",
     "vitest": "^4.1.8"
+  },
+  "dependencies": {
+    "js-yaml": "4.3.1"
   }
 }

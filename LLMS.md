@@ -93,18 +93,26 @@ See `docs/OAG-FOR-AGENTIC-SDLC.md` for the full workflow.
 
 ## Dogfood An External Workspace
 
-No model provider or API key is required. This scans the target workspace, stores graph data under `.tmp-dogfood-data/<workspace-hash>` inside the OpenAgentGraph repo, and writes `GRAPH_REPORT.md` into the target workspace root.
+No model provider or API key is required.
+
+### Full Product Graph dogfood (monorepo / backend)
+
+Scans the target workspace, persists Product Graph data under `.tmp-dogfood-data/<workspace-hash>` in the OpenAgentGraph repo (SQLite), and writes `GRAPH_REPORT.md` into the target workspace root.
 
 ```powershell
 npm run dogfood -- --workspace "<absolute-path-to-your-project>"
 ```
 
-From the published npm CLI:
+### Offline static dogfood (published `oag` CLI)
+
+Provider-free scan/export only (`mode: offline_static`). Does **not** use SQLite or Product Graph persistence. JSON reports `productGraphApplied: false` and `databaseUsed: false`.
 
 ```powershell
 oag doctor --workspace "<absolute-path-to-your-project>"
 oag dogfood --workspace "<absolute-path-to-your-project>"
 ```
+
+`oag graph:check --product-graph-id` is **not** supported by the offline CLI; use monorepo `npm run graph:check -- --workspace <path> --product-graph-id <id>` when Product Graph fusion is required.
 
 Read `GRAPH_REPORT.md` first. Trust indexed areas, but inspect source directly when support tiers or analyzer warnings say a language is structural-only, semantic-lite, unavailable, or partial.
 

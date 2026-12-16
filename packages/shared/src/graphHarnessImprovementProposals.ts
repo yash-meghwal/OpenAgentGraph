@@ -1,5 +1,5 @@
 import type { DocLinkDiagnostic } from "./graphDocLinks.js";
-import type { GraphContextNoiseSummary } from "./graphContextNoise.js";
+import { GENERATED_ARTIFACT_EXCLUDE_RECOMMENDATION, type GraphContextNoiseSummary } from "./graphContextNoise.js";
 import type { GraphFusionCheck } from "./graphFusion.js";
 import type { GraphHandoffFreshnessResult } from "./graphFusion.js";
 import type { GraphSpecQualitySummary } from "./graphSpecQuality.js";
@@ -238,15 +238,28 @@ function proposalsFromContextNoise(
 
   for (const item of noise.noiseItems) {
     if (item.kind === "generated_artifact") {
+      // Items without an evidence breakdown keep the original wording; otherwise the proposal names
+      // only the evidence it has and advises to stop tracking only when Git (or a caller) reports tracking.
+      const legacy = !item.evidence || item.evidence.includes("reported");
+      const indexed = legacy || Boolean(item.evidence?.includes("indexed"));
+      const tracked = legacy || Boolean(item.evidence?.includes("git_tracked"));
+      const pathLines = !item.path ? [] : legacy
+        ? [`Indexed path: ${item.path}`]
+        : [
+          ...(indexed ? [`Indexed path: ${item.path}`] : []),
+          ...(tracked ? [`Git-tracked path: ${item.path}`] : []),
+        ];
       pushProposal(proposals, seen, {
         id: `generated_artifact_${item.path ?? "unknown"}`,
         category: "missing_generated_artifact_ignore",
         title: "Missing generated-artifact ignore",
         failureKind: "harness_failure",
-        evidence: [item.detail, item.path ? `Indexed path: ${item.path}` : ""].filter(Boolean)
+        evidence: [item.detail, ...pathLines].filter(Boolean)
           .map((line) => sanitizeEvidenceLine(line, input.workspaceRoot)),
         affectedPath: item.path ?? ".gitignore",
-        suggestedEdit: "Stop tracking generated artifacts; add dist/build/coverage/.oag patterns to .gitignore.",
+        suggestedEdit: tracked
+          ? "Stop tracking generated artifacts; add dist/build/coverage/.oag patterns to .gitignore."
+          : GENERATED_ARTIFACT_EXCLUDE_RECOMMENDATION,
         confidence: "high",
         reproduceCommand: reproduce,
       });

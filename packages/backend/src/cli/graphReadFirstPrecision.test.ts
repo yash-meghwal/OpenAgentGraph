@@ -1,6 +1,8 @@
+import fs from "fs";
+import os from "os";
 import path from "path";
 import { fileURLToPath } from "url";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   evaluateHubStartQualityGate,
   evaluateReadFirstQualityGate,
@@ -10,13 +12,24 @@ import { runKernelWorkspaceScan } from "../scanner/kernel/scanKernel.js";
 
 vi.setConfig({ testTimeout: 60_000 });
 
+const tempRoots: string[] = [];
+
 function fixtureRoot(...segments: string[]) {
   return path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..", "tests", "fixtures", "graph", ...segments);
 }
 
+afterEach(() => {
+  for (const dir of tempRoots.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 describe("graph read-first precision fixtures", () => {
   it("prefers MainViewModel and role-aware hub starts in media-player fixture", async () => {
-    const scan = await runKernelWorkspaceScan(fixtureRoot("fixture-csharp-media-player"));
+    const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "oag-readfirst-"));
+    tempRoots.push(workspace);
+    fs.cpSync(fixtureRoot("fixture-csharp-media-player"), workspace, { recursive: true });
+    const scan = await runKernelWorkspaceScan(workspace);
     const readFirst = getReadTheseFirstNodes(scan.unifiedGraph, 8);
     expect(readFirst[0]?.label).toMatch(/MainViewModel/i);
     expect(evaluateReadFirstQualityGate(scan.unifiedGraph, "fixture-csharp-media-player").ok).toBe(true);

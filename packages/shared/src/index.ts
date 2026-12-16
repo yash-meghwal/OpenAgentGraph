@@ -44,6 +44,7 @@ export * from "./graphSpecQuality";
 export * from "./graphAgentHarnessReport";
 export * from "./graphVerificationMap";
 export * from "./graphVerificationPlan";
+export * from "./graphWorkflowExtraction";
 export * from "./graphContextNoise";
 export * from "./graphAgenticSdlcScorecard";
 export * from "./graphAgenticSdlcReleaseGates";

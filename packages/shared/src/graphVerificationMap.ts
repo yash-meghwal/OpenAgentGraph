@@ -1,5 +1,10 @@
 import type { UnifiedCodeGraph } from "./codeGraph.js";
 import type { HarnessWorkspaceMetadata } from "./graphHarnessReadiness.js";
+import {
+  commandsFromWorkflowTextsSafe,
+  type VerificationCommandRecord,
+  type VerificationRejectedCandidate,
+} from "./graphWorkflowExtraction.js";
 
 export type VerificationCommandCategory =
   | "install"
@@ -46,7 +51,16 @@ export interface GraphVerificationMap {
   taskHints: GraphVerificationTaskHint[];
   conflicts: GraphVerificationConflict[];
   gaps: string[];
+  /** Optional Slice 4B rejection diagnostics (bounded; never includes raw workflow bodies). */
+  extractionDiagnostics?: string[];
 }
+
+/** Narrow intent bridge for install/setup recommendation policy (Slice 4B; Slice 5 extends). */
+export type VerificationIntentHint = "default" | "setup" | "unspecified";
+
+export type BuildVerificationMapOptions = {
+  intentHint?: VerificationIntentHint;
+};
 
 const SCRIPT_CATEGORY_BY_NAME: Record<string, VerificationCommandCategory> = {
   postinstall: "install",
@@ -77,6 +91,14 @@ const SCRIPT_CATEGORY_BY_NAME: Record<string, VerificationCommandCategory> = {
 const RISKY_SCRIPT_PATTERN = /(?:clean|destroy|reset|drop|purge|rm -rf|del \/s)/i;
 
 const RECOMMENDED_CATEGORIES = new Set<VerificationCommandCategory>([
+  "build",
+  "unit_test",
+  "lint",
+  "graph_verification",
+  "typecheck",
+]);
+
+const SETUP_RECOMMENDED_CATEGORIES = new Set<VerificationCommandCategory>([
   "install",
   "build",
   "unit_test",
@@ -176,35 +198,31 @@ function commandsFromPackageScripts(
   });
 }
 
-function extractWorkflowRunCommands(text: string) {
-  const commands: string[] = [];
-
-  for (const match of text.matchAll(/^\s*-?\s*run:\s*(.+)$/gim)) {
-    const value = match[1].trim();
-    if (!value || value === "|" || value === ">") continue;
-    commands.push(value);
-  }
-
-  for (const match of text.matchAll(/run:\s*\|\s*\r?\n((?:[ \t]+.+(?:\r?\n|$))+)/gi)) {
-    for (const line of match[1].split(/\r?\n/)) {
-      const command = line.trim().replace(/^-\s+/, "");
-      if (!command || command.startsWith("#")) continue;
-      commands.push(command);
-    }
-  }
-
-  return commands;
+function formatWorkflowSource(record: VerificationCommandRecord): string {
+  const step = record.stepName ? `:${record.stepName}` : "";
+  return `${record.sourceFile}#jobs.${record.jobId}.steps[${record.stepIndex}]${step}?cwd=${record.workingDirectory}`;
 }
 
-function commandsFromWorkflowTexts(workflowTexts: Record<string, string>): GraphVerificationCommand[] {
-  const commands: GraphVerificationCommand[] = [];
-  for (const [workflowPath, text] of Object.entries(workflowTexts)) {
-    for (const command of extractWorkflowRunCommands(text)) {
-      const category = classifyShellCommand(command);
-      commands.push(makeCommand(command, category, "ci_observed", workflowPath));
-    }
+function commandsFromWorkflowRecords(
+  records: VerificationCommandRecord[]
+): GraphVerificationCommand[] {
+  return records.map((record) => {
+    const category = record.categoryHint ?? classifyShellCommand(record.command);
+    const confidence: VerificationCommandConfidence =
+      record.confidence === "low" ? "inferred" : "ci_observed";
+    return makeCommand(record.command, category, confidence, formatWorkflowSource(record));
+  });
+}
+
+function formatExtractionDiagnostics(rejected: VerificationRejectedCandidate[]): string[] {
+  const counts = new Map<string, number>();
+  for (const entry of rejected) {
+    counts.set(entry.reasonCode, (counts.get(entry.reasonCode) ?? 0) + 1);
   }
-  return commands;
+  return [...counts.entries()]
+    .sort((left, right) => left[0].localeCompare(right[0]))
+    .slice(0, 16)
+    .map(([code, count]) => `workflow_extraction:${code}=${count}`);
 }
 
 function extractDocCommands(text: string) {
@@ -384,7 +402,10 @@ function inferEcosystemCommands(
 function dedupeCommands(commands: GraphVerificationCommand[]) {
   const seen = new Set<string>();
   return commands.filter((entry) => {
-    const key = `${entry.category}::${entry.command.toLowerCase()}`;
+    // Prefer provenance-aware key when source embeds cwd= (workflow records).
+    const cwdMatch = entry.source.match(/[?&]cwd=([^&]+)/);
+    const cwd = cwdMatch?.[1] ?? "";
+    const key = `${entry.category}::${entry.command.toLowerCase()}::${cwd}`;
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
@@ -420,8 +441,15 @@ function detectConflicts(commands: GraphVerificationCommand[]): GraphVerificatio
   const conflicts: GraphVerificationConflict[] = [];
   const byCategoryFamily = new Map<string, GraphVerificationCommand[]>();
   for (const command of commands) {
-    if (command.category === "risky" || command.risky || command.confidence === "inferred") continue;
-    const key = `${command.category}::${commandFamily(command.command)}`;
+    // Product commands only: scripts, CI, and doc-mentioned (harness conflict detection).
+    // Exclude inferred/junk and install evidence.
+    if (command.category === "risky" || command.risky) continue;
+    if (command.confidence === "inferred" || command.confidence === "conflicting") continue;
+    if (command.category === "install") continue;
+    const family = commandFamily(command.command);
+    // Different tool families (npm vs cmake) are not conflicts.
+    if (family === "other") continue;
+    const key = `${command.category}::${family}`;
     const bucket = byCategoryFamily.get(key) ?? [];
     bucket.push(command);
     byCategoryFamily.set(key, bucket);
@@ -432,10 +460,12 @@ function detectConflicts(commands: GraphVerificationCommand[]): GraphVerificatio
     if (category !== "unit_test" && category !== "build") continue;
     const normalized = new Set(entries.map((entry) => normalizeComparableCommand(entry.command)));
     if (normalized.size <= 1) continue;
+    // Same family with different normalized forms that are not aliases → conflict.
+    // npm test vs npm run test already normalized equal.
     conflicts.push({
       category,
       detail: `Multiple ${category.replace(/_/g, " ")} commands were discovered with different values.`,
-      commands: entries.map((entry) => entry.command),
+      commands: [...new Set(entries.map((entry) => entry.command))],
     });
     for (const entry of entries) {
       entry.confidence = "conflicting";
@@ -445,11 +475,14 @@ function detectConflicts(commands: GraphVerificationCommand[]): GraphVerificatio
   return conflicts;
 }
 
-function isRecommendable(command: GraphVerificationCommand) {
-  return !command.risky
-    && command.category !== "risky"
-    && (command.confidence === "script_defined" || command.confidence === "ci_observed")
-    && RECOMMENDED_CATEGORIES.has(command.category);
+function isRecommendable(command: GraphVerificationCommand, intentHint: VerificationIntentHint) {
+  if (command.risky || command.category === "risky") return false;
+  if (command.confidence === "conflicting" || command.confidence === "inferred" || command.confidence === "doc_mentioned") {
+    return false;
+  }
+  if (command.confidence !== "script_defined" && command.confidence !== "ci_observed") return false;
+  const allowed = intentHint === "setup" ? SETUP_RECOMMENDED_CATEGORIES : RECOMMENDED_CATEGORIES;
+  return allowed.has(command.category);
 }
 
 const NON_SUGGESTED_CATEGORIES = new Set<VerificationCommandCategory>([
@@ -547,16 +580,19 @@ export function formatGraphVerificationMapMarkdown(map: GraphVerificationMap): s
 
 export function buildVerificationMap(
   graph: UnifiedCodeGraph,
-  metadata: HarnessWorkspaceMetadata = {}
+  metadata: HarnessWorkspaceMetadata = {},
+  options: BuildVerificationMapOptions = {}
 ): GraphVerificationMap {
+  const intentHint: VerificationIntentHint = options.intentHint ?? "default";
   const paths = collectIndexedPaths(graph);
   const readmeDocs = metadata.readmeText ? { "README.md": metadata.readmeText } : undefined;
+  const workflowExtraction = commandsFromWorkflowTextsSafe(metadata.workflowTexts ?? {});
   const commands = dedupeCommands([
     ...commandsFromPackageScripts(metadata.packageScripts ?? {}, "package.json"),
     ...Object.entries(metadata.workspacePackageScripts ?? {}).flatMap(([packagePath, scripts]) =>
       commandsFromPackageScripts(scripts, packagePath)
     ),
-    ...commandsFromWorkflowTexts(metadata.workflowTexts ?? {}),
+    ...commandsFromWorkflowRecords(workflowExtraction.records),
     ...commandsFromDocTexts(readmeDocs),
     ...commandsFromDocTexts(metadata.docTexts),
     ...commandsFromToxIniTexts(metadata.toxIniTexts),
@@ -579,10 +615,11 @@ export function buildVerificationMap(
     gaps.push("No graph/OAG verification command discovered.");
   }
 
-  const recommendedDefault = commands
-    .filter((entry) => isRecommendable(entry))
-    .slice(0, 6)
-    .map((entry) => entry.command);
+  const recommendedDefault = [...new Set(
+    commands
+      .filter((entry) => isRecommendable(entry, intentHint))
+      .map((entry) => entry.command)
+  )].slice(0, 6);
 
   const taskHints: GraphVerificationTaskHint[] = [
     {
@@ -599,11 +636,14 @@ export function buildVerificationMap(
     },
   ].filter((hint) => hint.commands.length > 0);
 
+  const extractionDiagnostics = formatExtractionDiagnostics(workflowExtraction.rejected);
+
   return {
     commands,
     recommendedDefault,
     taskHints,
     conflicts,
     gaps,
+    ...(extractionDiagnostics.length > 0 ? { extractionDiagnostics } : {}),
   };
 }

@@ -94,8 +94,18 @@ describe("graph verification map", () => {
   });
 
   it("marks conflicting test commands and records gaps for sparse repos", () => {
-    const map = buildVerificationMap(makeGraph(["package.json", "src/index.ts"]), {
-      packageScripts: { test: "npm run test:integration" },
+    // True conflict: two high-confidence (script + CI) unit_test family commands with different values.
+    // Doc-mentioned alternatives alone are not conflicts (Slice 4B).
+    const map = buildVerificationMap(makeGraph(["package.json", "src/index.ts", ".github/workflows/ci.yml"]), {
+      packageScripts: { test: "vitest run" },
+      workflowTexts: {
+        ".github/workflows/ci.yml": [
+          "jobs:",
+          "  test:",
+          "    steps:",
+          "      - run: npm run test:unit",
+        ].join("\n"),
+      },
       readmeText: "Run `npm run test:unit` before opening a PR.",
     });
 

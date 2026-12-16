@@ -5,6 +5,7 @@ import {
   buildGraphHealthSummary,
   buildGraphLensSummaries,
   filterUnifiedGraphByLens,
+  graphLensAllowsNode,
   graphLensIdsForPath,
   recommendPrimaryGraphLens,
 } from "./graphLenses.js";
@@ -77,5 +78,25 @@ describe("graph lenses", () => {
         warnings: [],
       })
     ).toBe("database");
+  });
+
+  it("summarizes the same members and distinct ordered paths as per-lens filtering", () => {
+    const graph = makeGraph();
+    graph.nodes.push({ ...graph.nodes[2]!, id: "sym:vm-2" });
+
+    for (const summary of buildGraphLensSummaries(graph)) {
+      const members = graph.nodes.filter((node) => graphLensAllowsNode(node, summary.id));
+      expect(summary).toMatchObject({
+        nodeCount: members.length,
+        fileCount: members.filter((node) => node.kind === "code_file" || node.kind === "config_file").length,
+        symbolCount: members.filter((node) => node.kind === "symbol").length,
+        communityCount: members.filter((node) => node.kind === "community").length,
+        topPaths: [...new Set(members
+          .filter((node) => ["code_file", "config_file", "symbol"].includes(node.kind))
+          .map((node) => node.path ?? node.label))]
+          .sort((left, right) => left.localeCompare(right))
+          .slice(0, 5),
+      });
+    }
   });
 });

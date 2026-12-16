@@ -67,8 +67,12 @@ import {
   type GraphQueryIntentRankedCandidate,
   type GraphQueryIntentSummary,
 } from "./graphQueryIntent.js";
+import { buildContextTermIndex, type ContextTermIndex, type GraphContextScoring } from "./graphContextTermMatch.js";
 
 export type GraphTraversalMode = "bfs" | "dfs";
+
+/** How seeds are chosen from the ranked candidates before the seed cap (see GraphQueryEngineOptions.seedSelection). */
+export type GraphSeedSelection = "rank" | "file-diverse";
 
 export interface GraphQueryEngineOptions {
   mode?: GraphTraversalMode;
@@ -77,6 +81,28 @@ export interface GraphQueryEngineOptions {
   maxDepth?: number;
   seedLimit?: number;
   lens?: GraphTaskLensId;
+  /**
+   * Context-only seed terms replacing the query tokenizer for seed relevance and term-dependent ranking (graph:context
+   * goals). Omitted: unchanged default for graph:query, graph:path and other callers. An empty list means no lexical
+   * evidence, so no seeds.
+   */
+  seedTerms?: readonly string[];
+  /**
+   * Seed selection before the seed cap. Omitted or "rank": the highest-ranked candidates (unchanged default for graph:query,
+   * graph:path and other callers). "file-diverse" (graph:context goals): the best-ranked node of each distinct source file
+   * first (a pathless node counts by its ID), then spare slots in rank order; the cap and the rank order are kept.
+   */
+  seedSelection?: GraphSeedSelection;
+  /**
+   * Seed relevance scorer. Omitted or "substring": unchanged default for graph:query, graph:path and other callers.
+   * "context-weighted" (graph:context goals): visible-term specificity matching (graphContextTermMatch.ts).
+   */
+  seedScoring?: GraphContextScoring;
+  /**
+   * Shared transient index for "context-weighted" scoring, built by the caller over the whole graph it was given. Omitted:
+   * an equivalent local index over this call's (unscoped) graph. Lens filtering still decides which nodes are eligible.
+   */
+  termIndex?: ContextTermIndex;
 }
 
 export interface GraphQueryResult {
@@ -192,18 +218,58 @@ function mapSeedsToRankedCandidates(
     .filter((entry): entry is GraphQueryIntentRankedCandidate => Boolean(entry));
 }
 
+/**
+ * Source identity of a seed candidate: its original graph path (separators normalized, a leading "./" dropped; case and
+ * roots kept; never the redacted display), or its node ID when it has no usable path. Separate namespaces keep a path and
+ * an ID with the same text apart.
+ */
+function seedSourceIdentity(node: UnifiedCodeGraphNode) {
+  return node.path?.trim() ? `path:${node.path.replace(/\\/g, "/").replace(/^(?:\.\/)+/, "")}` : `id:${node.id}`;
+}
+
+/**
+ * File-diverse cap over an already-ranked candidate list: the first (best-ranked) node of each source identity, in rank
+ * order, until `limit`; then the highest-ranked remaining nodes fill any spare slots. Returns the original entries (no
+ * merged nodes or summed scores) in their original rank order, so it equals ranked.slice(0, limit) when that slice is
+ * already file-diverse or every candidate fits.
+ */
+function selectFileDiverseSeedCandidates(ranked: GraphQueryIntentRankedCandidate[], limit: number) {
+  const selected = new Set<number>();
+  const identities = new Set<string>();
+  for (let index = 0; index < ranked.length && selected.size < limit; index += 1) {
+    const identity = seedSourceIdentity(ranked[index]!.node);
+    if (identities.has(identity)) continue;
+    identities.add(identity);
+    selected.add(index);
+  }
+  for (let index = 0; index < ranked.length && selected.size < limit; index += 1) {
+    selected.add(index);
+  }
+  return [...selected].sort((left, right) => left - right).map((index) => ranked[index]!);
+}
+
 export function resolveGraphSeedNodes(
   graph: UnifiedCodeGraph,
   query: string,
   seedLimit = 5,
-  intentMode: GraphQueryIntentMode = "balanced"
+  intentMode: GraphQueryIntentMode = "balanced",
+  seedTerms?: readonly string[],
+  seedSelection: GraphSeedSelection = "rank",
+  seedScoring: GraphContextScoring = "substring",
+  termIndex?: ContextTermIndex
 ) {
   const effectiveMode = resolveEffectiveGraphQueryIntentMode(query, intentMode);
-  const { ranked } = rankGraphNodesForQueryIntent(graph.nodes, query, intentMode);
+  const { ranked } = seedScoring === "context-weighted"
+    ? rankGraphNodesForQueryIntent(graph.nodes, query, intentMode, seedTerms, seedScoring, termIndex)
+    : rankGraphNodesForQueryIntent(graph.nodes, query, intentMode, seedTerms);
 
-  const seeds = ranked.slice(0, seedLimit).map((entry) => entry.node);
+  const capped = ranked.slice(0, seedLimit);
+  const selected = seedSelection === "file-diverse" ? selectFileDiverseSeedCandidates(ranked, capped.length) : capped;
+  const seeds = selected.map((entry) => entry.node);
   const symbolSeeds = seeds.filter((node) => node.kind === "symbol");
   const sparseSymbols = countIndexedSymbols(graph) <= 3 || symbolSeeds.length === 0;
+  // Doc seeds come from the same ranked list, and the seed list is either full or already holds every ranked node, so for
+  // a positive integer limit this merge adds nothing and cannot undo a file-diverse selection.
   let finalSeeds = seeds;
   if (!((effectiveMode === "code" || effectiveMode === "balanced") && !sparseSymbols && !isDocsOrientedQuery(query))) {
     const docSeeds = ranked
@@ -293,7 +359,13 @@ export function queryUnifiedCodeGraph(
   const budget = options.budget ?? 40;
   const maxDepth = options.maxDepth ?? 4;
   const seedLimit = options.seedLimit ?? 5;
-  const { seeds, rankedSeeds } = resolveGraphSeedNodes(scopedGraph, query, seedLimit, intentMode);
+  const weighted = options.seedScoring === "context-weighted";
+  const { seeds, rankedSeeds } = weighted
+    ? resolveGraphSeedNodes(
+      scopedGraph, query, seedLimit, intentMode, options.seedTerms, options.seedSelection, "context-weighted",
+      options.termIndex ?? buildContextTermIndex(graph.nodes)
+    )
+    : resolveGraphSeedNodes(scopedGraph, query, seedLimit, intentMode, options.seedTerms, options.seedSelection);
   if (seeds.length === 0) {
     return {
       query,

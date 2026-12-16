@@ -13,6 +13,7 @@ import {
   runGraphExternalBenchmarkForWorkspace,
 } from "../scanner/kernel/graphExternalBenchmarkRunner.js";
 import { resolvePackageWorkspaceRoot } from "./productGraphDataDir.js";
+import { runGraphBenchmarkRetrieval, type RetrievalMethod, type RetrievalSplit } from "./graphBenchmarkRetrieval.js";
 
 const DEFAULT_FIXTURES_DIR = "tests/fixtures/graph";
 
@@ -26,7 +27,11 @@ interface GraphBenchmarkExternalCliOptions {
   report: boolean;
   output?: string;
   includeUpdateBenchmark: boolean;
-  changedFiles: number;
+  changedFiles?: number;
+  tasks?: string;
+  repos?: string;
+  split?: RetrievalSplit;
+  method?: RetrievalMethod;
 }
 
 function readRequiredCliValue(argv: string[], index: number, flag: string) {
@@ -43,7 +48,6 @@ function parseArgs(argv: string[]): GraphBenchmarkExternalCliOptions {
     json: false,
     report: false,
     includeUpdateBenchmark: false,
-    changedFiles: 1,
   };
 
   for (let index = 0; index < argv.length; index += 1) {
@@ -66,6 +70,24 @@ function parseArgs(argv: string[]): GraphBenchmarkExternalCliOptions {
     } else if (arg === "--changed-files") {
       options.changedFiles = Number(readRequiredCliValue(argv, index, "--changed-files"));
       index += 1;
+    } else if (arg === "--tasks") {
+      options.tasks = readRequiredCliValue(argv, index, "--tasks");
+      index += 1;
+    } else if (arg === "--repos") {
+      options.repos = readRequiredCliValue(argv, index, "--repos");
+      index += 1;
+    } else if (arg === "--split") {
+      const split = readRequiredCliValue(argv, index, "--split");
+      if (split !== "tune" && split !== "held-out" && split !== "all") {
+        throw new Error("--split must be tune, held-out, or all.");
+      }
+      options.split = split;
+      index += 1;
+    } else if (arg === "--method") {
+      const method = readRequiredCliValue(argv, index, "--method");
+      if (method !== "oag" && method !== "ripgrep") throw new Error("--method must be oag or ripgrep.");
+      options.method = method;
+      index += 1;
     } else if (arg === "--catalog") {
       options.catalog = true;
     } else if (arg === "--include-update-benchmark") {
@@ -79,8 +101,17 @@ function parseArgs(argv: string[]): GraphBenchmarkExternalCliOptions {
     }
   }
 
+  if (options.tasks) {
+    if (!options.repos) throw new Error("--tasks requires --repos with local bare repositories.");
+    if (options.catalog || options.workspace || options.clone || options.category || options.fixtures
+      || options.includeUpdateBenchmark || options.changedFiles !== undefined || options.report) {
+      throw new Error("--tasks cannot be combined with the external scorecard options.");
+    }
+    return options;
+  }
+  if (options.repos || options.split || options.method) throw new Error("--repos, --split, and --method require --tasks.");
   if (!options.catalog && !options.workspace && !options.clone) {
-    throw new Error("graph:benchmark:external requires --workspace, --clone, or --catalog.");
+    throw new Error("graph:benchmark:external requires --workspace, --clone, --catalog, or --tasks.");
   }
   if (options.catalog && (options.workspace || options.clone)) {
     throw new Error("--catalog cannot be combined with --workspace or --clone.");
@@ -88,7 +119,7 @@ function parseArgs(argv: string[]): GraphBenchmarkExternalCliOptions {
   if (options.workspace && options.clone) {
     throw new Error("--workspace cannot be combined with --clone.");
   }
-  if (!Number.isFinite(options.changedFiles) || options.changedFiles < 1) {
+  if (options.changedFiles !== undefined && (!Number.isFinite(options.changedFiles) || options.changedFiles < 1)) {
     throw new Error("--changed-files must be a positive number.");
   }
 
@@ -97,6 +128,21 @@ function parseArgs(argv: string[]): GraphBenchmarkExternalCliOptions {
 
 export async function runGraphBenchmarkExternalCli(argv = process.argv.slice(2)) {
   const options = parseArgs(argv);
+  if (options.tasks && options.repos) {
+    const payload = await runGraphBenchmarkRetrieval({
+      manifest: options.tasks,
+      repos: options.repos,
+      split: options.split ?? "tune",
+      method: options.method,
+    });
+    const document = JSON.stringify(payload, null, 2);
+    if (options.output) await fs.writeFile(path.resolve(options.output), document + "\n", "utf8");
+    if (options.json) console.log(document);
+    else for (const { split, overall } of payload.cohorts) {
+      console.log(`${payload.method} ${split}: ${overall.tasks} tasks, recall@5 ${overall.recallAt5.toFixed(3)}, recall@10 ${overall.recallAt10.toFixed(3)}, ${overall.budgetRefusals} budget refusals`);
+    }
+    return payload;
+  }
   const repoRoot = await resolvePackageWorkspaceRoot();
   const fixturesRoot = path.resolve(repoRoot, options.fixtures ?? DEFAULT_FIXTURES_DIR);
 
@@ -107,7 +153,7 @@ export async function runGraphBenchmarkExternalCli(argv = process.argv.slice(2))
       results = await runGraphExternalBenchmarkCatalog({
         fixturesRoot,
         includeUpdateBenchmark: options.includeUpdateBenchmark,
-        changedFiles: options.changedFiles,
+        changedFiles: options.changedFiles ?? 1,
       });
     } else {
       const resolved = resolveExternalBenchmarkWorkspace({
@@ -124,7 +170,7 @@ export async function runGraphBenchmarkExternalCli(argv = process.argv.slice(2))
           categoryId,
           workspaceRoot: resolved.workspaceRoot,
           includeUpdateBenchmark: options.includeUpdateBenchmark,
-          changedFiles: options.changedFiles,
+          changedFiles: options.changedFiles ?? 1,
         }),
       ];
     }

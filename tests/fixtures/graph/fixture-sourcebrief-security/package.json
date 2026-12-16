@@ -1,0 +1,12 @@
+{
+  "name": "fixture-sourcebrief-security",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Synthetic SourceBrief-like security regression fixture for OpenAgentGraph (no private content).",
+  "scripts": {
+    "build": "tsc --noEmit",
+    "test": "vitest run",
+    "lint": "eslint src tests",
+    "install": "echo fixture-install-noop"
+  }
+}

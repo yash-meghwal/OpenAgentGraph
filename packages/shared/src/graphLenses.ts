@@ -194,19 +194,25 @@ export function filterUnifiedGraphByLens(graph: UnifiedCodeGraph, lensId: GraphT
   };
 }
 
-function topPathsForLens(graph: UnifiedCodeGraph, lensId: GraphTaskLensId, limit = 5) {
-  return graph.nodes
+function topPathsForLens(nodes: UnifiedCodeGraphNode[], limit = 5) {
+  return [...new Set(nodes
     .filter((node) => ["code_file", "config_file", "symbol"].includes(node.kind))
-    .filter((node) => graphLensAllowsNode(node, lensId))
-    .map((node) => node.path ?? node.label)
-    .filter((value, index, array) => array.indexOf(value) === index)
+    .map((node) => node.path ?? node.label))]
     .sort((left, right) => left.localeCompare(right))
     .slice(0, limit);
 }
 
 export function buildGraphLensSummaries(graph: UnifiedCodeGraph): GraphLensSummary[] {
+  const nodesByLens = new Map<GraphTaskLensId, UnifiedCodeGraphNode[]>();
+  for (const node of graph.nodes) {
+    for (const lensId of graphLensIdsForNode(node)) {
+      const nodes = nodesByLens.get(lensId);
+      if (nodes) nodes.push(node);
+      else nodesByLens.set(lensId, [node]);
+    }
+  }
   return GRAPH_TASK_LENS_DEFINITIONS.map((definition) => {
-    const scopedNodes = graph.nodes.filter((node) => graphLensAllowsNode(node, definition.id));
+    const scopedNodes = definition.id === "all" ? graph.nodes : nodesByLens.get(definition.id) ?? [];
     return {
       id: definition.id,
       label: definition.label,
@@ -215,7 +221,7 @@ export function buildGraphLensSummaries(graph: UnifiedCodeGraph): GraphLensSumma
       fileCount: scopedNodes.filter((node) => node.kind === "code_file" || node.kind === "config_file").length,
       symbolCount: scopedNodes.filter((node) => node.kind === "symbol").length,
       communityCount: scopedNodes.filter((node) => node.kind === "community").length,
-      topPaths: topPathsForLens(graph, definition.id),
+      topPaths: topPathsForLens(scopedNodes),
     };
   });
 }

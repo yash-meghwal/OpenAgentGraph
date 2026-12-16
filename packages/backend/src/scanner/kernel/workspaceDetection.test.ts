@@ -1,6 +1,7 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
+import { fileURLToPath } from "url";
 import { afterEach, describe, expect, it } from "vitest";
 import { detectWorkspaceKernelProfile } from "./workspaceDetection.js";
 
@@ -18,7 +19,11 @@ function writeFile(filePath: string, contents: string) {
 }
 
 function fixtureRoot(...segments: string[]) {
-  return path.resolve(process.cwd(), "..", "..", "tests", "fixtures", "graph", ...segments);
+  return path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "../../../../../tests/fixtures/graph",
+    ...segments
+  );
 }
 
 describe("workspace kernel detection", () => {

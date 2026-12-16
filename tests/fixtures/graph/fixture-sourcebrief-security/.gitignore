@@ -1,0 +1,6 @@
+# Nested third-party source tree deliberately ignored for IgnoreEngine characterization
+# (Slice 3 include-override target). Monorepo tracks vendor-src contents with git add -f
+# when committing this fixture; do not store a real nested .git directory (use dot-git-fixture/).
+vendor-src/
+node_modules/
+.oag/

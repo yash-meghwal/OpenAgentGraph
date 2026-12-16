@@ -18,6 +18,7 @@ describe.sequential("graph:benchmark:external", () => {
       path.join(repoRoot(), "tests", "fixtures", "graph"),
       "--json",
     ]);
+    if (!("ok" in payload)) throw new Error("Expected the legacy scorecard.");
     expect(payload.ok).toBe(true);
     expect(payload.results).toHaveLength(10);
     expect(payload.report).toContain("scorecard metrics only");
@@ -34,6 +35,7 @@ describe.sequential("graph:benchmark:external", () => {
       "typescript-web",
       "--json",
     ]);
+    if (!("ok" in payload)) throw new Error("Expected the legacy scorecard.");
     expect(payload.ok).toBe(true);
     expect(payload.results).toHaveLength(1);
     expect(payload.results[0]?.categoryId).toBe("typescript-web");

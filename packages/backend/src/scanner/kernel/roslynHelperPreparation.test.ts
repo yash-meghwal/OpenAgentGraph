@@ -1,9 +1,10 @@
 import { EventEmitter } from "events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { spawnMock, accessMock } = vi.hoisted(() => ({
+const { spawnMock, accessMock, lstatMock } = vi.hoisted(() => ({
   spawnMock: vi.fn(),
   accessMock: vi.fn(),
+  lstatMock: vi.fn(),
 }));
 
 vi.mock("child_process", () => ({
@@ -13,6 +14,7 @@ vi.mock("child_process", () => ({
 vi.mock("fs/promises", () => ({
   default: {
     access: accessMock,
+    lstat: lstatMock,
   },
 }));
 
@@ -46,6 +48,7 @@ function mockSpawnSequence(sequence: Array<{ closeCode: number; stdout?: string;
 beforeEach(() => {
   spawnMock.mockReset();
   accessMock.mockReset();
+  lstatMock.mockReset();
 });
 
 afterEach(async () => {
@@ -56,6 +59,7 @@ afterEach(async () => {
 
 describe("roslyn helper preparation", () => {
   it("reports unavailable when dotnet SDK is missing and helper is not built", async () => {
+    lstatMock.mockRejectedValue(new Error("missing"));
     accessMock.mockRejectedValue(new Error("missing"));
     mockSpawnSequence([{ closeCode: 1, stderr: "dotnet not found" }]);
 
@@ -67,14 +71,30 @@ describe("roslyn helper preparation", () => {
     expect(result.dllPath).toBeUndefined();
   });
 
-  it("auto-builds the helper with argv-based dotnet build when DLL is missing", async () => {
+  it("defaults to no autoBuild on ordinary preparation", async () => {
+    lstatMock.mockRejectedValue(new Error("missing"));
+    accessMock.mockRejectedValue(new Error("missing"));
+
+    const { ensureRoslynHelperPrepared } = await import("./roslynHelperPreparation.js");
+    const result = await ensureRoslynHelperPrepared();
+
+    expect(result.availability.status).toBe("unavailable");
+    expect(result.availability.fallbackReason).toMatch(/not found/i);
+    expect(spawnMock).not.toHaveBeenCalled();
+  });
+
+  it("auto-builds the helper with argv-based dotnet build when DLL is missing and autoBuild: true is explicit", async () => {
     let helperBuilt = false;
     accessMock.mockImplementation(async (target) => {
       const value = String(target);
       if (value.endsWith("RoslynHelper.csproj")) return;
+      throw new Error("missing");
+    });
+    lstatMock.mockImplementation(async (target) => {
+      const value = String(target);
       if (value.endsWith("RoslynHelper.dll")) {
         if (!helperBuilt) throw new Error("missing");
-        return;
+        return { isSymbolicLink: () => false, isFile: () => true };
       }
       throw new Error("missing");
     });
@@ -116,7 +136,9 @@ describe("roslyn helper preparation", () => {
 
     expect(spawnMock).toHaveBeenCalledTimes(2);
     expect(spawnMock.mock.calls[1]?.[0]).toBe("dotnet");
-    expect(spawnMock.mock.calls[1]?.[1]).toEqual(expect.arrayContaining(["build", expect.stringMatching(/RoslynHelper\.csproj$/), "-c", "Release"]));
+    expect(spawnMock.mock.calls[1]?.[1]).toEqual(
+      expect.arrayContaining(["build", expect.stringMatching(/RoslynHelper\.csproj$/), "-c", "Release", "--no-restore"])
+    );
     expect(result.availability.status).toBe("enabled");
     expect(result.availability.preparedAt).toBeTruthy();
     expect(result.dllPath).toMatch(/RoslynHelper\.dll$/);
@@ -127,27 +149,17 @@ describe("roslyn helper preparation", () => {
     accessMock.mockImplementation(async (target) => {
       const value = String(target);
       if (value.endsWith("RoslynHelper.csproj")) return;
+      throw new Error("missing");
+    });
+    lstatMock.mockImplementation(async (target) => {
+      const value = String(target);
       if (value.endsWith("RoslynHelper.dll")) {
         if (!helperBuilt) throw new Error("missing");
-        return;
+        return { isSymbolicLink: () => false, isFile: () => true };
       }
       throw new Error("missing");
     });
 
-    spawnMock.mockImplementationOnce(() => {
-      const child = new EventEmitter() as EventEmitter & {
-        stdout: EventEmitter;
-        stderr: EventEmitter;
-        kill: ReturnType<typeof vi.fn>;
-        stdin: { end: ReturnType<typeof vi.fn> };
-      };
-      child.stdout = new EventEmitter();
-      child.stderr = new EventEmitter();
-      child.kill = vi.fn();
-      child.stdin = { end: vi.fn() };
-      queueMicrotask(() => child.emit("close", 0));
-      return child;
-    });
     spawnMock.mockImplementationOnce(() => {
       const child = new EventEmitter() as EventEmitter & {
         stdout: EventEmitter;
@@ -189,21 +201,24 @@ describe("roslyn helper preparation", () => {
     expect(spawnMock.mock.calls.some((call) => call[1]?.includes("build"))).toBe(true);
   });
 
-  it("reuses the prepared helper within the same process", async () => {
-    accessMock.mockImplementation(async (target) => {
+  it("re-evaluates leaf validity and returns consistent helper path across preparation calls", async () => {
+    lstatMock.mockImplementation(async (target) => {
       const value = String(target);
-      if (value.endsWith("RoslynHelper.dll")) return;
+      if (value.endsWith("RoslynHelper.dll")) {
+        return { isSymbolicLink: () => false, isFile: () => true };
+      }
       throw new Error("missing");
     });
-    mockSpawnSequence([{ closeCode: 0 }]);
+    mockSpawnSequence([{ closeCode: 0 }, { closeCode: 0 }]);
 
     const { ensureRoslynHelperPrepared } = await import("./roslynHelperPreparation.js");
     const first = await ensureRoslynHelperPrepared({ autoBuild: false });
     const second = await ensureRoslynHelperPrepared({ autoBuild: false });
 
-    expect(spawnMock).toHaveBeenCalledTimes(1);
+    expect(spawnMock).toHaveBeenCalledTimes(2);
     expect(first.dllPath).toBe(second.dllPath);
     expect(first.availability.status).toBe("enabled");
+    expect(second.availability.status).toBe("enabled");
   });
 
   it("continues structurally when auto-build fails", async () => {
@@ -211,6 +226,7 @@ describe("roslyn helper preparation", () => {
       if (String(target).endsWith("RoslynHelper.csproj")) return;
       throw new Error("missing");
     });
+    lstatMock.mockRejectedValue(new Error("missing"));
 
     mockSpawnSequence([
       { closeCode: 0 },

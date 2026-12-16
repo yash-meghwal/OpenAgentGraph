@@ -3,7 +3,8 @@ import { spawnSync } from "child_process";
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
-import { OAG_CLI_COMMANDS, renderOagCliHelp, resolveBackendCliEntry } from "./backendCli.js";
+import { OAG_CLI_COMMANDS, renderOagCliHelp, resolveOagCliEntry } from "./oagCli.js";
+
 
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -20,16 +21,25 @@ async function main(argv = process.argv.slice(2)) {
     return;
   }
 
-  if (!OAG_CLI_COMMANDS.includes(command as typeof OAG_CLI_COMMANDS[number])) {
+  if (!OAG_CLI_COMMANDS.includes(command as (typeof OAG_CLI_COMMANDS)[number])) {
     console.error(`Unknown command: ${command}`);
     console.error(renderOagCliHelp());
     process.exitCode = 1;
     return;
   }
 
-  const entry = resolveBackendCliEntry(command);
-  if (!entry) {
-    console.error(`Failed to resolve backend entry for ${command}.`);
+  const entry = resolveOagCliEntry(command);
+  if (!entry || !fs.existsSync(entry)) {
+    console.error(`Failed to resolve offline CLI entry for ${command}.`);
+    if (entry) console.error(`Expected packaged entry: ${entry}`);
+    process.exitCode = 1;
+    return;
+  }
+
+  // Guard: public CLI must never dispatch into backend package paths.
+  const normalizedEntry = entry.replace(/\\/g, "/");
+  if (normalizedEntry.includes("/@openagentgraph/backend/") || normalizedEntry.includes("/packages/backend/")) {
+    console.error(`Refusing to dispatch ${command} into backend path: ${entry}`);
     process.exitCode = 1;
     return;
   }

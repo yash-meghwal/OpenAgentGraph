@@ -21,8 +21,44 @@ function cleanupFixtureExports(workspaceRoot: string) {
   fs.rmSync(path.join(workspaceRoot, "GRAPH_REPORT.md"), { force: true });
 }
 
+/** Remove accidental MSBuild intermediates under tracked fixtures (defense in depth). */
+function cleanupFixtureBuildArtifacts(workspaceRoot: string) {
+  const queue = [workspaceRoot];
+  while (queue.length > 0) {
+    const dir = queue.shift()!;
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      const full = path.join(dir, entry.name);
+      if (!entry.isDirectory()) continue;
+      // Only remove MSBuild intermediate `obj/` trees. Some fixtures intentionally ship `bin/` samples.
+      if (entry.name === "obj") {
+        fs.rmSync(full, { recursive: true, force: true });
+        continue;
+      }
+      if (entry.name === "node_modules" || entry.name === ".git" || entry.name === ".oag") continue;
+      queue.push(full);
+    }
+  }
+}
+
+/** Prefer temp copies for scans that may invoke Roslyn/MSBuild. */
+function copyFixtureToTemp(fixtureName: string) {
+  const destination = fs.mkdtempSync(path.join(os.tmpdir(), `oag-graph-cli-${fixtureName}-`));
+  tempPaths.push(destination);
+  fs.cpSync(fixtureRoot(fixtureName), destination, { recursive: true });
+  return destination;
+}
+
 afterEach(() => {
   cleanupFixtureExports(fixtureRoot("fixture-csharp-wpf"));
+  cleanupFixtureBuildArtifacts(fixtureRoot("fixture-csharp-wpf"));
+  cleanupFixtureBuildArtifacts(fixtureRoot("fixture-csharp-media-player"));
+  cleanupFixtureBuildArtifacts(fixtureRoot("fixture-mixed-polyglot"));
   for (const dir of tempPaths.splice(0)) {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -330,10 +366,21 @@ describe("graph cli", () => {
     const { runGraphCheckCli } = await import("./graphCheck.js");
 
     await runGraphExportCli(["--workspace", workspaceRoot, "--json", "--report"]);
+    const previousExit = process.exitCode;
+    process.exitCode = undefined;
     const result = await runGraphCheckCli(["--workspace", workspaceRoot, "--json", "--mode", "hard"]);
+    process.exitCode = previousExit;
 
-    expect(result.ok).toBe(true);
+    // Fusion/graph integrity must pass on this fixture; combined ok also requires harness readiness.
+    expect(result.fusionOk ?? result.checks.every((check) => check.severity !== "fail")).toBe(true);
     expect(result.checks.some((check) => check.code === "marker_sln_without_csharp")).toBe(false);
+    if (result.harnessOk === false || result.agentHarnessReport?.ok === false) {
+      expect(result.ok).toBe(false);
+      expect(result.status).toBe("graph_check_needs_attention");
+    } else {
+      expect(result.ok).toBe(true);
+      expect(result.status).toBe("graph_check_passed");
+    }
     expect(result.handoffFreshness.isStale).toBe(false);
     expect(result.ecosystemSupport?.some((row: { scannerId: string; tier: string }) => row.scannerId === "dotnet")).toBe(true);
     expect(result.specQuality).toBeDefined();

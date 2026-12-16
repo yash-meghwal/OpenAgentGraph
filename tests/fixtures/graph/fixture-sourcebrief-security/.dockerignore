@@ -1,0 +1,6 @@
+# Typical Docker image excludes that should not hide code-intelligence coverage by default (Slice 3).
+tests/
+docs/
+reports/
+samples/
+node_modules/

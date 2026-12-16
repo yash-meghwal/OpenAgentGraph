@@ -32,7 +32,7 @@ npm run graph:query -- --workspace . "how does auth work?"
 npm run graph:check -- --workspace . --mode hard
 ```
 
-If the npm CLI is installed, use `oag doctor --workspace .`, `oag graph:export --workspace . --offline-only --redact-root`, `oag dogfood --workspace .`, and `oag graph:context --workspace . --goal "orient me" --include-verification --json`.
+If the npm CLI is installed, use `oag doctor --workspace .`, `oag graph:export --workspace . --offline-only --redact-root`, `oag dogfood --workspace .` (offline static only — not Product Graph/SQLite), and `oag graph:context --workspace . --goal "orient me" --include-verification --json`. Full Product Graph dogfood remains `npm run dogfood -- --workspace .` in this monorepo.
 
 ## Read these files first
 
@@ -64,9 +64,10 @@ If the npm CLI is installed, use `oag doctor --workspace .`, `oag graph:export -
 | Command | When |
 | --- | --- |
 | `doctor` | Versions, workspace access, agentic readiness summary, next commands |
-| `dogfood` | Full Base dogfood pass on an external workspace (no provider key) |
+| `dogfood` | Offline static dogfood (scan/export; no Product Graph/SQLite). Full monorepo dogfood: `npm run dogfood` |
+
 | `graph:export` | Create or refresh static artifacts |
-| `graph:context` | Bounded agent context pack for a goal; add `--include-verification` for verify plan |
+| `graph:context` | Bounded agent context pack with a verification plan by default; pass `--no-verification` to omit it |
 | `graph:query` | Neighborhood search; use `--mode code`, `--mode docs`, or `--mode balanced` |
 | `graph:path` | Ranked route between two targets |
 | `graph:explain` | Node/file neighborhood summary |

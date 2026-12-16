@@ -165,5 +165,11 @@ describe.sequential("graph:benchmark:update", () => {
     expect(resultScenarioIds).toEqual(configuredScenarioIds);
     expect(new Set(resultScenarioIds).size).toBe(resultScenarioIds.length);
     expect(payload.results.every((result) => result.passed)).toBe(true);
+
+    for (const id of ["typescript-10", "mixed-10", "docs-heavy-10"]) {
+      const result = payload.results.find((entry) => entry.scenarioId === id);
+      expect(result?.updateMode).toBe("full");
+      expect(result?.fallbackReasons.join(" ")).toContain("semantic partial-update parity for JS/TS is not implemented");
+    }
   });
 });

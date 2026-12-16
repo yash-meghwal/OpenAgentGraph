@@ -34,6 +34,10 @@ The harness answers whether an agent can work safely in a repo:
 
 The overall score is the average of these categories. It is **readiness only**: a high score means the repo harness looks agent-ready, not that the code is correct.
 
+### Generated-artifact noise evidence
+
+Context noise charges a generated artifact (for example `.oag/`, `GRAPH_REPORT.md`, `dist/`, `build/`, `coverage/`) only on evidence: the graph indexed it, or `git ls-files` lists it. Each item's `evidence` field says which, and the advice follows it: exclude indexed output from the scan; stop tracking Git-tracked output. A generated file that merely exists on disk, such as the root `GRAPH_REPORT.md` and `.oag/` an export writes (excluded from scans by default), is not charged. When Git's file list is unavailable, tracking is treated as unknown rather than assumed. The separate `.gitignore` protection check may still note common generated directories present on disk that `.gitignore` does not cover.
+
 ## Commands
 
 Workspace scorecard:

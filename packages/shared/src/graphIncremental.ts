@@ -23,7 +23,38 @@ export interface GraphIncrementalManifest {
   primaryType: string;
   activeScannerIds: string[];
   ignoreRuleFingerprint: string;
+  /** Semantic fingerprint of the ScanPolicy used to build this graph (Slice 3B). */
+  scanPolicyFingerprint?: string;
+  scanPolicySchemaVersion?: string;
   files: GraphFileFingerprint[];
+  /**
+   * Evidence of the inputs (beyond `files`) behind this graph, captured before the scan that produced
+   * it. Absent on manifests written before configuration-input tracking; those are never reused.
+   */
+  inputCoverage?: GraphInputCoverage;
+}
+
+export const GRAPH_INPUT_COVERAGE_SCHEMA_VERSION = "oag.input-coverage/1";
+
+/** A TypeScript configuration file read (or probed for) while resolving tsconfig `extends`. */
+export interface GraphConfigInputRecord {
+  path: string;
+  exists: boolean;
+  /** SHA-256 of the consumed bytes; absent for an existence-only probe. */
+  contentHash?: string;
+}
+
+export interface GraphInputCoverage {
+  schemaVersion: typeof GRAPH_INPUT_COVERAGE_SCHEMA_VERSION;
+  /** False when any input could not be read or covered; cached relationships are then never reused. */
+  complete: boolean;
+  configInputs: GraphConfigInputRecord[];
+  unreadablePaths: string[];
+  uncoveredInputs: Array<{ path: string; reason: string }>;
+  /** Why the evidence is limited beyond unreadable/uncovered inputs (for example, observed after the scan). */
+  limitations: string[];
+  /** SHA-256 over the canonical fields above; guards persisted manifests against malformed edits. */
+  digest: string;
 }
 
 export type GraphUpdateMode = "noop" | "incremental" | "full";
@@ -108,12 +139,111 @@ export function fingerprintIgnoreRules(rules: IgnoreRule[]) {
   return createHash("sha256").update(serialized).digest("hex");
 }
 
+function sortedUnique(values: string[]) {
+  return [...new Set(values.map(normalizeGraphPath))].sort();
+}
+
+function inputCoverageDigest(coverage: Omit<GraphInputCoverage, "digest">) {
+  return createHash("sha256").update(JSON.stringify([
+    coverage.schemaVersion,
+    coverage.complete,
+    coverage.configInputs.map((record) => [record.path, record.exists, record.contentHash ?? null]),
+    coverage.unreadablePaths,
+    coverage.uncoveredInputs.map((entry) => [entry.path, entry.reason]),
+    coverage.limitations,
+  ])).digest("hex");
+}
+
+/** Canonical, order-independent input coverage record (paths normalized and sorted, digest attached). */
+export function buildGraphInputCoverage(input: {
+  complete: boolean;
+  configInputs: GraphConfigInputRecord[];
+  unreadablePaths?: string[];
+  uncoveredInputs?: Array<{ path: string; reason: string }>;
+  limitations?: string[];
+}): GraphInputCoverage {
+  const configInputs = [...new Map(input.configInputs.map((record) => {
+    const path = normalizeGraphPath(record.path);
+    const canonical: GraphConfigInputRecord = record.exists && record.contentHash
+      ? { path, exists: true, contentHash: record.contentHash }
+      : { path, exists: record.exists };
+    return [path, canonical] as const;
+  })).values()].sort((left, right) => left.path.localeCompare(right.path));
+  const limitations = [...new Set(input.limitations ?? [])].sort();
+  const coverage = {
+    schemaVersion: GRAPH_INPUT_COVERAGE_SCHEMA_VERSION,
+    complete: input.complete && limitations.length === 0,
+    configInputs,
+    unreadablePaths: sortedUnique(input.unreadablePaths ?? []),
+    uncoveredInputs: [...new Map((input.uncoveredInputs ?? []).map((entry) =>
+      [`${normalizeGraphPath(entry.path)}|${entry.reason}`, { path: normalizeGraphPath(entry.path), reason: entry.reason }] as const)).values()]
+      .sort((left, right) => left.path.localeCompare(right.path) || left.reason.localeCompare(right.reason)),
+    limitations,
+  } satisfies Omit<GraphInputCoverage, "digest">;
+  return { ...coverage, digest: inputCoverageDigest(coverage) };
+}
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((entry) => typeof entry === "string");
+}
+
+/** A persisted coverage record, or undefined when it is missing, malformed, unsupported or altered. */
+export function validateGraphInputCoverage(value: unknown): GraphInputCoverage | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const candidate = value as Partial<GraphInputCoverage>;
+  if (candidate.schemaVersion !== GRAPH_INPUT_COVERAGE_SCHEMA_VERSION) return undefined;
+  if (typeof candidate.complete !== "boolean") return undefined;
+  if (!Array.isArray(candidate.configInputs) || !candidate.configInputs.every((record) =>
+    Boolean(record) && typeof record === "object"
+    && typeof record.path === "string"
+    && typeof record.exists === "boolean"
+    && (record.contentHash === undefined || typeof record.contentHash === "string"))) return undefined;
+  if (!isStringArray(candidate.unreadablePaths) || !isStringArray(candidate.limitations)) return undefined;
+  if (!Array.isArray(candidate.uncoveredInputs) || !candidate.uncoveredInputs.every((entry) =>
+    Boolean(entry) && typeof entry === "object" && typeof entry.path === "string" && typeof entry.reason === "string")) return undefined;
+  if (typeof candidate.digest !== "string") return undefined;
+  const rebuilt = buildGraphInputCoverage({
+    complete: candidate.complete,
+    configInputs: candidate.configInputs,
+    unreadablePaths: candidate.unreadablePaths,
+    uncoveredInputs: candidate.uncoveredInputs,
+    limitations: candidate.limitations,
+  });
+  // The stored record must already be canonical and self-consistent; anything else is treated as altered.
+  return rebuilt.digest === candidate.digest && JSON.stringify(rebuilt) === JSON.stringify({ ...candidate, digest: rebuilt.digest })
+    ? rebuilt
+    : undefined;
+}
+
+function describeCoverageGaps(coverage: GraphInputCoverage) {
+  const parts = [
+    ...(coverage.unreadablePaths.length > 0 ? [`${coverage.unreadablePaths.length} unreadable`] : []),
+    ...(coverage.uncoveredInputs.length > 0 ? [`${coverage.uncoveredInputs.length} outside the workspace or scan policy`] : []),
+    ...coverage.limitations,
+  ];
+  return parts.length > 0 ? parts.join("; ") : "not complete";
+}
+
+/** Configuration inputs whose presence or consumed bytes differ between two coverage records. */
+export function diffGraphConfigInputs(previous: GraphInputCoverage, current: GraphInputCoverage) {
+  const state = (record: GraphConfigInputRecord) => (record.exists ? `present:${record.contentHash ?? "unread"}` : "absent");
+  const before = new Map(previous.configInputs.map((record) => [record.path, state(record)]));
+  const after = new Map(current.configInputs.map((record) => [record.path, state(record)]));
+  return [...new Set([...before.keys(), ...after.keys()])]
+    .filter((path) => before.get(path) !== after.get(path))
+    .sort();
+}
+
 export function buildGraphIncrementalManifest(input: {
   graph: UnifiedCodeGraph;
   kernelProfile: WorkspaceKernelProfile;
   incrementalToolVersion: string;
   ignoreRuleFingerprint: string;
   files: GraphFileFingerprint[];
+  scanPolicyFingerprint?: string;
+  scanPolicySchemaVersion?: string;
+  /** Coverage captured before the scan that produced `graph`. */
+  inputCoverage?: GraphInputCoverage;
 }): GraphIncrementalManifest {
   return {
     schemaVersion: GRAPH_MANIFEST_SCHEMA_VERSION,
@@ -124,7 +254,14 @@ export function buildGraphIncrementalManifest(input: {
     primaryType: input.kernelProfile.primaryType,
     activeScannerIds: [...input.kernelProfile.activeScannerIds],
     ignoreRuleFingerprint: input.ignoreRuleFingerprint,
+    ...(input.scanPolicyFingerprint
+      ? { scanPolicyFingerprint: input.scanPolicyFingerprint }
+      : {}),
+    ...(input.scanPolicySchemaVersion
+      ? { scanPolicySchemaVersion: input.scanPolicySchemaVersion }
+      : {}),
     files: [...input.files].sort((left, right) => left.path.localeCompare(right.path)),
+    ...(input.inputCoverage ? { inputCoverage: input.inputCoverage } : {}),
   };
 }
 
@@ -181,6 +318,21 @@ export function isDependencyBearingPath(filePath: string) {
   const dotIndex = normalized.lastIndexOf(".");
   if (dotIndex <= slashIndex) return false;
   return DEPENDENCY_BEARING_EXTENSIONS.has(normalized.slice(dotIndex).toLowerCase());
+}
+
+/**
+ * The JS/TS source extensions the kernel code scanner indexes (mirrors SCANNABLE_EXTENSIONS in
+ * packages/kernel/src/scanner/codeScanner.ts; declaration files such as `.d.ts` end in one of these). Deliberately
+ * broader than DEPENDENCY_BEARING_EXTENSIONS: the update guard must see every JS/TS input.
+ */
+const JS_TS_SOURCE_EXTENSIONS = new Set([".ts", ".tsx", ".js", ".jsx", ".mts", ".mjs", ".cts", ".cjs"]);
+
+function isJsTsSourcePath(filePath: string) {
+  const normalized = normalizeGraphPath(filePath);
+  const slashIndex = normalized.lastIndexOf("/");
+  const dotIndex = normalized.lastIndexOf(".");
+  if (dotIndex <= slashIndex) return false;
+  return JS_TS_SOURCE_EXTENSIONS.has(normalized.slice(dotIndex).toLowerCase());
 }
 
 function nodeBelongsToPath(node: UnifiedCodeGraphNode, filePath: string) {
@@ -276,6 +428,32 @@ function nodePathMatches(node: UnifiedCodeGraphNode, filePath: string) {
     || normalized.endsWith(`/${nodePath}`);
 }
 
+/** Why cached relationships cannot be reused on input-coverage grounds, or undefined when they may be. */
+function inputCoverageFullScanReason(manifest: GraphIncrementalManifest, currentCoverage: GraphInputCoverage | undefined) {
+  if (manifest.inputCoverage === undefined) {
+    return "Cached manifest has no input coverage evidence (written before configuration-input tracking); full rescan required.";
+  }
+  const cached = validateGraphInputCoverage(manifest.inputCoverage);
+  if (!cached) {
+    return "Cached input coverage evidence is malformed or unsupported; full rescan required.";
+  }
+  if (!cached.complete) {
+    return `Cached graph was built from incomplete input coverage (${describeCoverageGaps(cached)}); its relationships cannot be reused.`;
+  }
+  if (!currentCoverage) {
+    return "Current input coverage was not supplied; cached relationships cannot be verified.";
+  }
+  if (!currentCoverage.complete) {
+    return `Current input coverage is incomplete (${describeCoverageGaps(currentCoverage)}); cached relationships cannot be verified for reuse.`;
+  }
+  const changed = diffGraphConfigInputs(cached, currentCoverage);
+  if (changed.length > 0) {
+    const listed = changed.slice(0, 5).join(", ");
+    return `Configuration inputs changed since the last scan: ${listed}${changed.length > 5 ? `, and ${changed.length - 5} more` : ""}.`;
+  }
+  return undefined;
+}
+
 export function planGraphIncrementalUpdate(input: {
   cachedGraph?: UnifiedCodeGraph;
   manifest?: GraphIncrementalManifest;
@@ -284,6 +462,10 @@ export function planGraphIncrementalUpdate(input: {
   incrementalToolVersion: string;
   ignoreRuleFingerprint: string;
   forceFull?: boolean;
+  scanPolicyFingerprint?: string;
+  scanPolicySchemaVersion?: string;
+  /** Coverage of the current inputs; without it cached relationships cannot be verified for reuse. */
+  currentInputCoverage?: GraphInputCoverage;
 }): GraphUpdatePlan {
   const reasons: string[] = [];
   if (input.forceFull) {
@@ -406,6 +588,78 @@ export function planGraphIncrementalUpdate(input: {
     };
   }
 
+  // Fail-safe (Slice 3B correction): missing policy fingerprint/schema on a legacy
+  // manifest always forces full rescan — including when the request is default policy.
+  if (!input.manifest.scanPolicyFingerprint || !input.manifest.scanPolicySchemaVersion) {
+    reasons.push("Cached manifest is missing scan policy fingerprint/schema; full rescan required.");
+    return {
+      mode: "full",
+      reasons,
+      added: [],
+      changed: [],
+      deleted: [],
+      unchanged: [],
+      scanPaths: [],
+      stripPaths: [],
+      neighborPaths: [],
+    };
+  }
+
+  if (
+    input.scanPolicyFingerprint
+    && input.manifest.scanPolicyFingerprint !== input.scanPolicyFingerprint
+  ) {
+    reasons.push("Scan policy fingerprint changed since the last export.");
+    return {
+      mode: "full",
+      reasons,
+      added: [],
+      changed: [],
+      deleted: [],
+      unchanged: [],
+      scanPaths: [],
+      stripPaths: [],
+      neighborPaths: [],
+    };
+  }
+
+  if (
+    input.scanPolicySchemaVersion
+    && input.manifest.scanPolicySchemaVersion
+    && input.manifest.scanPolicySchemaVersion !== input.scanPolicySchemaVersion
+  ) {
+    reasons.push("Scan policy schema version changed since the last export.");
+    return {
+      mode: "full",
+      reasons,
+      added: [],
+      changed: [],
+      deleted: [],
+      unchanged: [],
+      scanPaths: [],
+      stripPaths: [],
+      neighborPaths: [],
+    };
+  }
+
+  // Configuration inputs (tsconfig extends targets, absent probes) are not in `files`; a change to
+  // them can alter every relationship, so any change or unverifiable evidence forces a full rescan.
+  const coverageReason = inputCoverageFullScanReason(input.manifest, input.currentInputCoverage);
+  if (coverageReason) {
+    reasons.push(coverageReason);
+    return {
+      mode: "full",
+      reasons,
+      added: [],
+      changed: [],
+      deleted: [],
+      unchanged: [],
+      scanPaths: [],
+      stripPaths: [],
+      neighborPaths: [],
+    };
+  }
+
   if (input.manifest.primaryType !== input.kernelProfile.primaryType) {
     reasons.push("Workspace primary project type changed.");
     return {
@@ -470,6 +724,19 @@ export function planGraphIncrementalUpdate(input: {
   const structuralTouched = touched.filter(isStructuralPath);
   if (structuralTouched.length > 0) {
     reasons.push(`Structural workspace markers changed: ${structuralTouched.join(", ")}.`);
+    return { mode: "full", reasons, ...diff, scanPaths: [], stripPaths: [], neighborPaths: [] };
+  }
+
+  // Temporary capability restriction (correctness over speed): the partial rescan does not reproduce JS/TS import
+  // resolution, so stripping changed paths and their neighborhood would delete relationships it cannot rebuild. Any
+  // change in a workspace whose previous OR current inputs include JS/TS (whatever extension changed) uses the full scan.
+  const jsTsInputs = new Set(
+    [...input.manifest.files, ...input.currentFingerprints].map((file) => file.path).filter(isJsTsSourcePath)
+  );
+  if (jsTsInputs.size > 0) {
+    reasons.push(
+      `Workspace inputs include ${jsTsInputs.size} JavaScript/TypeScript file(s); semantic partial-update parity for JS/TS is not implemented, so the changed workspace is rescanned in full.`
+    );
     return { mode: "full", reasons, ...diff, scanPaths: [], stripPaths: [], neighborPaths: [] };
   }
 

@@ -1,17 +1,55 @@
+import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { runVerifyGraphCli } from "./verifyGraph.js";
 
 function repoRoot() {
   return path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
 }
 
+function cleanupFixtureBuildArtifactsUnder(fixturesRoot: string) {
+  const targets = [
+    "fixture-csharp-wpf",
+    "fixture-csharp-media-player",
+    "fixture-mixed-polyglot",
+  ];
+  for (const name of targets) {
+    const root = path.join(fixturesRoot, name);
+    const queue = [root];
+    while (queue.length > 0) {
+      const dir = queue.shift()!;
+      let entries: fs.Dirent[];
+      try {
+        entries = fs.readdirSync(dir, { withFileTypes: true });
+      } catch {
+        continue;
+      }
+      for (const entry of entries) {
+        if (!entry.isDirectory()) continue;
+        const full = path.join(dir, entry.name);
+        // Only remove MSBuild intermediate `obj/` trees. Some fixtures intentionally ship `bin/` samples.
+        if (entry.name === "obj") {
+          fs.rmSync(full, { recursive: true, force: true });
+          continue;
+        }
+        if (entry.name === "node_modules" || entry.name === ".git" || entry.name === ".oag") continue;
+        queue.push(full);
+      }
+    }
+  }
+}
+
+afterEach(() => {
+  cleanupFixtureBuildArtifactsUnder(path.join(repoRoot(), "tests", "fixtures", "graph"));
+});
+
 describe("verifyGraph cli", () => {
   it("passes all bundled graph fixtures", async () => {
+    const fixturesRoot = path.join(repoRoot(), "tests", "fixtures", "graph");
     const payload = await runVerifyGraphCli([
       "--fixtures",
-      path.join(repoRoot(), "tests", "fixtures", "graph"),
+      fixturesRoot,
       "--json",
     ]);
     expect(payload.passed).toBe(true);
